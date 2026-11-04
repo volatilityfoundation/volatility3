@@ -861,6 +861,32 @@ class RecoverFs(plugins.PluginInterface):
                 seen_prefixes.add(prefix)
 
             visited_paths.add(prefixed_path)
+
+            # Sanitize path components from memory to prevent tar-slip
+            # (e.g. crafted ".." dentry names writing outside the extraction directory).
+            # Applied at the output layer so callers of _walk_dentry still see raw names.
+            path_parts = PurePath(inode_in.path).parts
+            sanitized_parts = []
+            for part in path_parts:
+                clean = part.replace("/", "_").replace("\x00", "")
+                if clean in (".", "..") or not clean:
+                    vollog.debug(
+                        "Sanitized suspicious path component '%s' in '%s'",
+                        part,
+                        inode_in.path,
+                    )
+                    clean = "_"
+                sanitized_parts.append(clean)
+            sanitized_path = "/".join(sanitized_parts)
+            if sanitized_path != inode_in.path.lstrip("/"):
+                vollog.debug(
+                    "Path sanitized for tar output: '%s' -> '%s'",
+                    inode_in.path,
+                    sanitized_path,
+                )
+            inode_in.path = "/" + sanitized_path
+            prefixed_path = prefix + inode_in.path
+
             extracted_file_size = renderers.NotApplicableValue()
 
             # Inodes parent directory is yielded first, which
