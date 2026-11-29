@@ -28,13 +28,13 @@ Volatility3 will automatically detect and use symbol tables from this location.
 Listing plugins
 ---------------
 
-Volatility3 currently supports over 40 Linux-specific plugins covering a wide range of memory forensics needs, such as process enumeration, memory-mapped file inspection, loaded modules, and kernel tracing features.
+Volatility3 currently supports over 40 Linux-specific plugins covering a wide range of forensic analysis needs, such as process enumeration, memory-mapped file inspection, loaded modules, and kernel tracing features.
 
 Some representative plugins include:
 
 - ``linux.pslist``: Lists running processes with their PIDs and PPIDs.
 - ``linux.bash``: Recovers bash command history from memory.
-- ``linux.lsmod``: Lists loaded modules.
+- ``linux.lsmod``: Displays loaded kernel modules.
 - ``linux.kmsg``: Reads messages from the kernel log buffer.
 - ``linux.elfs``: Lists all memory-mapped ELF files.
 - ``linux.check_creds``: Checks for suspicious credential structures.
@@ -79,10 +79,10 @@ Thanks go to `stuxnet <https://github.com/stuxnet999/>`_ for providing this memo
         Offset  Banner
 
         0x141c1390      Linux version 4.15.0-42-generic (buildd@lgw01-amd64-023) (gcc version 7.3.0 (Ubuntu 7.3.0-16ubuntu3)) #45-Ubuntu SMP Thu Nov 15 19:32:57 UTC 2018 (Ubuntu 4.15.0-42.45-generic 4.15.18)
-        0x63a00160      Linux version 4.15.0-72-generic (buildd@lcy01-amd64-026) (gcc version 7.4.0 (Ubuntu 7.4.0-1ubuntu1~18.04.1)) #81-Ubuntu SMP Tue Nov 26 19:32:57 UTC 2019 (Ubuntu 4.15.0-72.81-generic 4.15.18)
-        0x6455c4d4      Linux version 4.15.0-72-generic (buildd@lcy01-amd64-026) (gcc version 7.4.0 (Ubuntu 7.4.0-1ubuntu1~18.04.1)) #81-Ubuntu SMP Tue Nov 26 19:32:57 UTC 2019 (Ubuntu 4.15.0-72.81-generic 4.15.18)
-        0x6e1e055f      Linux version 4.15.0-72-generic (buildd@lcy01-amd64-026) (gcc version 7.4.0 (Ubuntu 7.4.0-1ubuntu1~18.04.1)) #81-Ubuntu SMP Tue Nov 26 19:32:57 UTC 2018 (Ubuntu 4.15.0-72.81-generic 4.15.18)
-        0x7fde0010      Linux version 4.15.0-72-generic (buildd@lcy01-amd64-026) (gcc version 7.4.0 (Ubuntu 7.4.0-1ubuntu1~18.04.1)) #81-Ubuntu SMP Tue Nov 26 19:32:57 UTC 2018 (Ubuntu 4.15.0-72.81-generic 4.15.18)
+        0x63a00160      Linux version 4.15.0-72-generic (buildd@lcy01-amd64-026) (gcc version 7.4.0 (Ubuntu 7.4.0-1ubuntu1~18.04.1)) #81-Ubuntu SMP Tue Nov 26 12:20:02 UTC 2019 (Ubuntu 4.15.0-72.81-generic 4.15.18)
+        0x6455c4d4      Linux version 4.15.0-72-generic (buildd@lcy01-amd64-026) (gcc version 7.4.0 (Ubuntu 7.4.0-1ubuntu1~18.04.1)) #81-Ubuntu SMP Tue Nov 26 12:20:02 UTC 2019 (Ubuntu 4.15.0-72.81-generic 4.15.18)
+        0x6e1e055f      Linux version 4.15.0-72-generic (buildd@lcy01-amd64-026) (gcc version 7.4.0 (Ubuntu 7.4.0-1ubuntu1~18.04.1)) #81-Ubuntu SMP Tue Nov 26 12:20:02 UTC 2019 (Ubuntu 4.15.0-72.81-generic 4.15.18)
+        0x7fde0010      Linux version 4.15.0-72-generic (buildd@lcy01-amd64-026) (gcc version 7.4.0 (Ubuntu 7.4.0-1ubuntu1~18.04.1)) #81-Ubuntu SMP Tue Nov 26 12:20:02 UTC 2019 (Ubuntu 4.15.0-72.81-generic 4.15.18)
 
 
 The above command helps us identify the kernel version and distribution from the memory dump.  
@@ -209,7 +209,7 @@ Volatility3 provides the following two plugins to examine this information:
         NS      Interface       MAC     State   MTU     Qdisc   Qlen    Flags
         4026531992      enp0s3  08:00:27:8a:4d:eb       UP      1500    fq_codel        1000    BROADCAST,LOWER_UP,MULTICAST,UP
 
-Together, these plugins help investigators assess the system's network exposure and identify anomalies such as multiple network namespaces, unexpected IP addresses, or active interfaces in promiscuous mode.
+Together, these plugins help investigators assess the system’s network exposure and identify anomalies such as multiple network namespaces, unexpected IP addresses, or active interfaces in promiscuous mode.
 
 linux.malfind
 ~~~~~~~~~~~~~
@@ -225,28 +225,28 @@ It is particularly useful for detecting fileless malware, injected shellcode, or
         Progress:  100.00               Stacking attempts finished
         PID     Process Start   End     Path    Protection      Hexdump Disasm
 
-        540     networkd-dispat 0x7f1506482000 0x7f1506483000 Anonymous Mapping rwx
+        540     networkd-dispat 0x7f1506482000  0x7f1506483000  Anonymous Mapping       rwx
         00 00 00 00 00 00 00 00 43 00 00 00 00 00 00 00 ........C.......
         4c 8d 15 f9 ff ff ff ff 25 03 00 00 00 0f 1f 00 L.......%.......
         ...
-        0x7f1506482000: add byte ptr [rax], al
-        0x7f1506482002: add byte ptr [rax], al
+        0x7f1506482000: add     byte ptr [rax], al
+        0x7f1506482002: add     byte ptr [rax], al
         ...
         0x7f1506482013: stc
 
 In this output:
 
-- **PID / Process**: Identifies the target process (in this case, ``networkd-dispat``, PID 540)
+- **PID / Process**: Identifies the target process (in this case, `networkd-dispat`, PID 540)
 - **Start / End**: The memory address range of the suspicious region
 - **Path**: Indicates that the region is an anonymous memory mapping (i.e., not backed by a file)
-- **Protection**: The region is marked ``rwx`` (read-write-execute), which is uncommon for legitimate memory regions
+- **Protection**: The region is marked `rwx` (read-write-execute), which is uncommon for legitimate memory regions
 - **Disasm**: Shows the disassembled machine code found in that memory region
 
 **Key indicators to focus on:**
 
 - **Anonymous Mapping + rwx**: Memory that is not backed by a file and has execute permissions is often used for injected code
-- **Disassembly patterns**: Repetitive ``add`` instructions, ``nop``, or unusual instruction sequences can be artifacts of shellcode, packer stubs, or JIT-compiled code
-- **Process context**: The suspicious memory is found in ``networkd-dispat``, a system service — if this service is not expected to have dynamic executable memory regions, it may be compromised
+- **Disassembly patterns**: Repetitive `add` instructions, `nop`, or unusual instruction sequences can be artifacts of shellcode, packer stubs, or JIT-compiled code
+- **Process context**: The suspicious memory is found in `networkd-dispat`, a system service — if this service is not expected to have dynamic executable memory regions, it may be compromised
 
 Use this plugin early in an investigation to flag processes for deeper inspection.
 
@@ -260,3 +260,4 @@ For a broader practical introduction to Volatility 3 memory forensics, including
 
 If you identify gaps in plugin functionality or wish to extend support for a specific analysis use case, you are encouraged to contribute new plugins or enhancements.
 Your insights can help shape the future of Linux memory forensics.
+
