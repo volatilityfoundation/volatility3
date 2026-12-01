@@ -791,18 +791,26 @@ class RecoverFs(plugins.PluginInterface):
             tar_info.mtime = mtime
         tar.addfile(tar_info)
 
-    def _recover_files(self, output_file: BinaryIO) -> Iterable[Tuple[int, Tuple]]:
+    def _recover_files(
+        self,
+        output_file: BinaryIO,
+        vmlinux_module_name: str,
+        compression_format: str,
+        tmpfs_only: bool,
+    ) -> Iterable[Tuple[int, Tuple]]:
         """Recover files from the pagecache and store them in the specified
         file.
 
         Args:
-            output_file: Open file handler to write the raw buffer to."""
-        vmlinux_module_name = self.config["kernel"]
+            output_file: Open file handler to write the raw buffer to.
+            vmlinux_module_name: The name of the kernel module on which to operate
+            compression_format: The tar compression format ("gz", "bz2" or "xz")
+            tmpfs_only: Whether to only recover files from tmpfs filesystems"""
         vmlinux = self.context.modules[vmlinux_module_name]
         vmlinux_layer = self.context.layers[vmlinux.layer_name]
         with tarfile.open(
             fileobj=output_file,
-            mode=f"w:{self.config['compression_format']}",
+            mode=f"w:{compression_format}",
         ) as tar:
             # Set a unique timestamp for all extracted files
             mtime = time.time()
@@ -846,7 +854,7 @@ class RecoverFs(plugins.PluginInterface):
                     )
                     continue
 
-                if self.config["tmpfs_only"] and sb_type != "tmpfs":
+                if tmpfs_only and sb_type != "tmpfs":
                     vollog.debug(f"Skipping non-tmpfs filesystem {sb_type}")
                     continue
 
@@ -906,9 +914,15 @@ class RecoverFs(plugins.PluginInterface):
                 yield (0, astuple(inode_out) + (extracted_file_size,))
 
     def _generator(self):
-        output_filename = f"recovered_fs.tar.{self.config['compression_format']}"
+        compression_format = self.config["compression_format"]
+        output_filename = f"recovered_fs.tar.{compression_format}"
         with self.open(output_filename) as output_file:
-            yield from self._recover_files(output_file)
+            yield from self._recover_files(
+                output_file,
+                self.config["kernel"],
+                compression_format,
+                self.config["tmpfs_only"],
+            )
 
     def run(self):
         headers = [
