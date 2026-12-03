@@ -17,6 +17,7 @@ def _task(mm, kernel_pointer_size=8):
     task = SimpleNamespace(
         mm=mm,
         _context=None,
+        vol=SimpleNamespace(offset=0),
         TASK_SIZE_32BIT_MAX=extensions.task_struct.TASK_SIZE_32BIT_MAX,
         TASK_SIZE_32BIT_MIN=extensions.task_struct.TASK_SIZE_32BIT_MIN,
     )

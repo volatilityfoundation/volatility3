@@ -918,7 +918,9 @@ class task_struct(generic.GenericIntelProcess):
                 if task_size >= self.TASK_SIZE_32BIT_MIN:
                     return 4
         except exceptions.InvalidAddressException:
-            pass
+            vollog.debug(
+                f"Unreadable mm for task at {self.vol.offset:#x}, using the kernel's pointer size"
+            )
         vmlinux = linux.LinuxUtilities.get_module_from_volobj_type(self._context, self)
         return vmlinux.get_type("pointer").size
 
