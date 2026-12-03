@@ -61,10 +61,10 @@ class RegExScanner(layers.ScannerInterface):
 class MultiStringScanner(layers.ScannerInterface):
     thread_safe = True
 
-    _version = (1, 0, 1)
+    _version = (1, 1, 0)
     _required_framework_version = (2, 0, 0)
 
-    def __init__(self, patterns: List[bytes], max_depth: int = None) -> None:
+    def __init__(self, patterns: List[bytes], max_depth: Optional[int] = None) -> None:
         super().__init__()
         self._pattern_trie: Optional[Dict[int, Optional[Dict]]] = {}
         for pattern in patterns:
