@@ -53,12 +53,14 @@ class LinuxIntelStacker(interfaces.automagic.StackerLayerInterface):
         for offset, _ in layer.scan(
             context=context, scanner=mss, progress_callback=progress_callback
         ):
-            banner_raw = layer.read(offset, max_banner_length, pad=True)
+            dtb = None
+            # The cached banners have no ending, but the one in memory has "\n\x00"
+            banner_raw = layer.read(offset, max_banner_length + 2, pad=True)
             null_index = banner_raw.find(b"\x00")
             if null_index <= 0:
                 continue
 
-            # See symbol_cache's _normalize_identifier
+            # Same ending normalization as symbol_cache's _normalize_linux_identifier
             banner = banner_raw[:null_index].rstrip()
             vollog.debug(f"Identified banner: {repr(banner)}")
 
