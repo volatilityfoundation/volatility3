@@ -20,6 +20,16 @@ KERNEL_NAME = "__kernel__"
 # include/linux/sched.h
 PF_KTHREAD = 0x00200000  # I'm a kernel thread
 
+# Bounds of mm_struct.task_size (TASK_SIZE) for 32-bit userland tasks, which tell them
+# from 64-bit ones. See task_struct.get_user_pointer_size for the kernel sources.
+# Largest: arm64 compat with 64K pages and kuser helpers
+# (arch/arm64/include/asm/processor.h, TASK_SIZE_32).
+TASK_SIZE_32BIT_MAX = 0x100000000
+# Smallest: arm with CONFIG_VMSPLIT_1G, CONFIG_PAGE_OFFSET (0x40000000) - 16M
+# (arch/arm/include/asm/memory.h, TASK_SIZE). x86 is larger: 0x40000000 with
+# CONFIG_VMSPLIT_1G.
+TASK_SIZE_32BIT_MIN = 0x3F000000
+
 # Standard well-defined IP protocols.
 # ref: include/uapi/linux/in.h
 IP_PROTOCOLS = {
