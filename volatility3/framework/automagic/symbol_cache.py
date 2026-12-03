@@ -481,11 +481,14 @@ class SqliteCache(CacheManagerInterface):
             statement += f" WHERE {' AND '.join(additions)}"
         results = self._database.cursor().execute(statement)
         for row in results:
-            if row["identifier"] in output and row["identifier"] and row["location"]:
+            identifier = row["identifier"]
+            if operating_system == "linux" and identifier:
+                identifier = self._normalize_linux_identifier(identifier)
+            if identifier in output and identifier and row["location"]:
                 vollog.debug(
-                    f"Duplicate entry for identifier {row['identifier']}: {row['location']} and {output[row['identifier']]}"
+                    f"Duplicate entry for identifier {identifier}: {row['location']} and {output[identifier]}"
                 )
-            output[row["identifier"]] = row["location"]
+            output[identifier] = row["location"]
         return output
 
     def get_identifiers(self, operating_system: Optional[str]) -> List[bytes]:
