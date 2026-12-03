@@ -57,7 +57,9 @@ class LinuxIntelStacker(interfaces.automagic.StackerLayerInterface):
             # The cached banners have no ending, but the one in memory has "\n\x00"
             banner_raw = layer.read(offset, max_banner_length + 2, pad=True)
             null_index = banner_raw.find(b"\x00")
-            if null_index <= 0:
+            # The kernel's linux_banner always ends with "\n\x00": a copy of the
+            # string without the newline is not the banner
+            if null_index <= 0 or banner_raw[null_index - 1 : null_index] != b"\n":
                 continue
 
             # Same ending normalization as symbol_cache's _normalize_linux_identifier
