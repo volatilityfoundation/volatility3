@@ -3,6 +3,19 @@ Agent and contributor guidelines for Volatility 3
 
 For anyone (human or automated agent) preparing a pull request.  These summarise what maintainers repeatedly ask for in review.  Reviewers are volunteers: small, clear, easily verified changes merge fastest.
 
+The general rules below apply to the whole project.  More specific guidance lives in the directory you are changing; read those files too:
+
+| Path | Covers |
+|---|---|
+| `volatility3/framework/AGENTS.md` | Core (layers, automagic, contexts, constants, configuration) and framework versioning |
+| `volatility3/framework/symbols/AGENTS.md` | Symbol tables and the Linux/Windows/Mac extension classes |
+| `volatility3/framework/plugins/AGENTS.md` | Core-maintained plugins |
+| `volatility3/plugins/AGENTS.md` | Plugins (per-OS) |
+| `volatility3/cli/AGENTS.md` | `vol.py`, volshell, CLI renderers |
+| `test/AGENTS.md` | Tests |
+| `development/AGENTS.md` | Standalone developer scripts |
+| `doc/AGENTS.md` | Documentation |
+
 Before you start
 ----------------
 
@@ -18,24 +31,9 @@ Checks that must pass
 ---------------------
 
 * `ruff check` and `ruff format --check --diff` (what CI runs).
-* Tests under `test/` (never in plugin files); add a minimal test for regression fixes, and new test dependencies to `test/requirements-testing.txt`.
+* The tests under `test/` (see `test/AGENTS.md`).
 * Minimum supported Python (`requires-python` in `pyproject.toml`, currently 3.8).
 * Rebase onto the target branch; don't merge it in.  New work targets `develop`; release branches take only small critical fixes.
-
-Plugin output: Volatility 3 is a library
-----------------------------------------
-
-Plugins feed web UIs and other programs as well as the CLI.  Return data; the renderer decides presentation.
-
-* One fact per column with real types (`int`, `format_hints.Hex`, `datetime.datetime`, `bool`).  No values packed into strings, no "info"/"notes" text, no human formatting.
-* No header, separator or summary rows.  Add a column or nest rows by depth instead.
-* Missing data: `BaseAbsentValue` derivatives (`NotAvailableValue`, `NotApplicableValue`, `UnreadableValue`, `UnparsableValue`), never `"N/A"`, `"-"`, `""`, `0` or `"Error"`.  Helpers and code other plugins call return plain values (`None`) or raise; convert only when yielding to the TreeGrid.
-* Never mark data in-band (such as "(deleted)" on a filename); use a separate column.  Report problems via logging, not in columns.
-* Don't change columns or data based on an option.  No filtering, hiding or cosmetic options (the CLI has `--filters` and column hiding); a flag is fine if it skips real work.
-* Time-bearing plugins output `datetime` and implement `TimeLinerInterface`.
-* Don't use `open()` or ask for output directories: use `self.open(filename)`, with a `--dump` option rather than a separate dump plugin.
-* Never `print()`, `exit()` or read the console.  Use `vollog = logging.getLogger(__name__)` and `progress_callback`.
-* Don't hide which layer an offset comes from; never mix physical and virtual values in a column.
 
 Parse accurately
 ----------------
@@ -56,39 +54,22 @@ Errors and logging
 ------------------
 
 * Catch specific exceptions (e.g. `InvalidAddressException`), never bare `except:`; avoid `except Exception` unless re-raising or logging.  Classmethods and framework code raise; the caller decides.  Raise specific `VolatilityException` subclasses (e.g. `SymbolSpaceError`).
-* Never swallow failures silently: log with `vollog` (debug is fine) so someone can tell what happened.  Skipped items go at a quiet level.  Handle failures per item so one bad entry doesn't hide good ones.
+* Never swallow failures silently: log with `vollog = logging.getLogger(__name__)` (debug is fine) so someone can tell what happened.  Skipped items go at a quiet level.  Handle failures per item so one bad entry doesn't hide good ones.
 * Signal failure by raising or returning `None`, not empty strings, empty results or plausible fake values (e.g. pid 0).
 * Pass log arguments as parameters, not f-strings (`vollog.debug("Found %s", name)`; ruff's `G` rules are enabled).  Use `vollog.warning` for user-visible problems.  Deprecations use `warnings.warn`.
 * Messages are calm and informative: no exclamation marks, don't blame the user.
-* Use `with` for files.
+* Never `print()`, `exit()` or read the console (volshell is the exception).  Use `with` for files.
 
-Plugin and API structure
-------------------------
+API shape
+---------
 
 * Shared code is a `classmethod`, never a `staticmethod` in versionable classes (all plugins), even private ones: static methods can't reach their class or version.  Signature: `context` first, then simple values (layer name, module or symbol table name, offset), not layer/module/kernel objects; pass the rest by keyword.
 * `_` prefix for internal helpers; anything else is public API.  No `__double_underscore` names, and no property that duplicates a public member.
-* Only `run` and `generator` read `self.config`; other methods take parameters.
-* Don't inherit from another plugin to share code.  Call its classmethods and declare a `requirements` entry; subclasses list only extra requirements.
-* Declare accurate `requirements` for every plugin, scanner or versioned component used (`VersionRequirement`; prefer `ModuleRequirement` for new plugins).  Names must be unique.
-* The framework and layers must not import plugins (import loops, hidden config); fix the dependency rather than moving code around the cycle.
-* Initialise instance attributes in `__init__`.  No module/class-level state (singletons, caches) that outlives a run.
-* Don't use other objects' private members or alter core abstractions for one plugin.
-* Data tables and name lists go in JSON files (like `getsids`) or the constants package, not plugin code.
-* Prefer one parameterised function or plugin with options over near-identical copies.
-* Optional dependencies fail gracefully with a clear message; avoid new dependencies for small gains.
-
-Versioning
-----------
-
-* Versioned components (`VersionableInterface`) carry `_version = (MAJOR, MINOR, PATCH)`:
-    * MAJOR: removing or changing something others rely on, including a new parameter without a default, a changed return type or dropping `Optional`.
-    * MINOR (PATCH reset to 0): adding a method, class, field or defaulted parameter, or changing a plugin's output format.
-    * PATCH: internal changes.  Bump it on every component you change so problems can be traced.
-* Requirement checks ignore PATCH, so anything callers must detect needs MINOR or higher.  Plugins whose classmethods are used by others start at `(1, 0, 0)`.
-* Prefer additive changes: add a new method rather than changing an existing one's meaning (e.g. `is_valid`).  Never lower a version.
-* Unversioned framework classes (Linux/Windows extensions, `module`, intel layer) fall under the framework version: one MINOR bump per PR in `volatility3/framework/constants/_version.py` (PATCH if invisible), and plugins using the addition raise `_required_framework_version` to it.  Don't copy that value from another plugin.  Record API changes in `API_CHANGES.md`.
-* Don't remove or rename public API.  Deprecate with `volatility3.framework.deprecation`, keep it working (including old plugin names) for at least a year, give a removal date (`YYYY-MM-DD`) and a calm message ("no longer recommended and will be removed in a future release; use X"), then remove only with a MAJOR bump.  Forwarders to new versioned modules check the version and fail clearly.  Private members may change freely.
-* Changes to layers, automagic, symbol handling or other cross-plugin components are delicate: keep them minimal, explain the reasoning and testing, expect review by the platform maintainer.
+* Don't use other objects' private members or alter core abstractions for one component.
+* Initialise instance attributes in `__init__`.  No module/class-level state (singletons, caches) that outlives a run; Volatility may run inside a long-lived service.
+* Data tables and name lists go in JSON files or the constants package, not code.
+* Prefer one parameterised function over near-identical copies.
+* Optional dependencies fail gracefully with a clear message (import must not break without them); avoid new dependencies for small gains, and prefer the standard library (e.g. `hashlib`).
 
 Code style highlights (see `CODING_STYLE.md`)
 ---------------------------------------------
@@ -101,7 +82,18 @@ Code style highlights (see `CODING_STYLE.md`)
 * No mutable defaults or mutable global state; keyword arguments in longer calls.
 * Simple control flow over dense one-liners and clever regexes.
 * No author names or contact details in source files.
-* Documentation lives mainly in docstrings; keep user docs accurate for the release, avoid lists that go stale, and don't endorse third-party tools.
+
+Versioning (applies everywhere)
+-------------------------------
+
+* Versioned components (`VersionableInterface`) carry `_version = (MAJOR, MINOR, PATCH)`:
+    * MAJOR: removing or changing something others rely on, including a new parameter without a default, a changed return type or dropping `Optional`.
+    * MINOR (PATCH reset to 0): adding a method, class, field or defaulted parameter, or changing a plugin's output format.
+    * PATCH: internal changes.  Bump it on every component you change so problems can be traced.
+* Requirement checks ignore PATCH, so anything callers must detect needs MINOR or higher.
+* Prefer additive changes: add a new method rather than changing an existing one's meaning (e.g. `is_valid`).  Never lower a version.
+* Don't remove or rename public API.  Deprecate with `volatility3.framework.deprecation`, keep it working (including old plugin names) for at least a year, give a removal date (`YYYY-MM-DD`) and a calm message ("no longer recommended and will be removed in a future release; use X"), then remove only with a MAJOR bump.  Private (`_`) members may change freely.
+* Framework-level versioning (`_version.py`, `API_CHANGES.md`, `_required_framework_version`) is in `volatility3/framework/AGENTS.md`.
 
 Review
 ------
