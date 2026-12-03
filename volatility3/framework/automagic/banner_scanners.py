@@ -1,9 +1,7 @@
 from typing import Iterator, Optional, Tuple
+from volatility3.framework.constants import linux as linux_constants
 from volatility3.framework.layers import scanners
 
-VALID_BANNER_CHARSET = (
-    b" #()+,;/-.0123456789:@ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz~"
-)
 BANNER_READ_SIZE = 0xFFF
 
 
@@ -28,7 +26,7 @@ class BannerScanner(scanners.RegExScanner):
             return None
 
         data = data[:data_index].strip()
-        failed = any(char not in VALID_BANNER_CHARSET for char in data)
+        failed = any(char not in linux_constants.VALID_BANNER_CHARSET for char in data)
         if not failed:
             return data
 
