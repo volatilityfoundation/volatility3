@@ -55,6 +55,7 @@ jobs:
 
           # Layers
           pytest ./test/test_intel_large_pages.py --volatility=vol.py -v
+          pytest ./test/test_windows_swap_page_offset.py --volatility=vol.py -v
 
       - name: Create coverage artifacts
         uses: actions/upload-artifact@v4
