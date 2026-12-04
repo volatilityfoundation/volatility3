@@ -24,8 +24,8 @@ class KASConfig:
     names_address: int
     token_table_address: int
     token_index_address: int
-    offsets_address: int
-    relative_base_address: int
+    offsets_address: Optional[int]
+    relative_base_address: Optional[int]
     _stext: int
 
     # Usually not in VMCOREINFO, these are found during the bootstrap stage.
@@ -222,7 +222,7 @@ class Kallsyms(interfaces.configuration.VersionableInterface):
     """Kallsyms API class"""
 
     _required_framework_version = (2, 19, 0)
-    _version = (1, 0, 0)
+    _version = (1, 0, 1)
 
     # Internal kernel core constants
     _CORE_SUBSYSTEM_NAME = "core"
@@ -287,6 +287,7 @@ class Kallsyms(interfaces.configuration.VersionableInterface):
 
         self._kallsyms_num_syms = None
         self._kallsyms_relative_base = None
+        self._kallsyms_offsets_pc_relative = True
 
         self._kallsyms_token_index_address = None
         self._kallsyms_offsets_address = None
@@ -349,19 +350,21 @@ class Kallsyms(interfaces.configuration.VersionableInterface):
             signed=False,
         )
 
-        if self._kas_config.relative_base_address:
-            # kernels >= 4.6
-            self._kallsyms_relative_base = (
-                self._read_int(
-                    self._kas_config.relative_base_address,
-                    self._long_size,
-                    signed=False,
-                )
-                & layer.address_mask
-            )
-
         self._kallsyms_offsets_address = self._kas_config.offsets_address
         self._kallsyms_token_index_address = self._kas_config.token_index_address
+
+        if self._kas_config.relative_base_address is not None:
+            # 4.6 <= kernels < 7.0
+            relative_base = self._read_int(
+                self._kas_config.relative_base_address,
+                self._long_size,
+                signed=False,
+            )
+            if relative_base is not None:
+                self._kallsyms_relative_base = relative_base & layer.address_mask
+        elif self._kallsyms_offsets_address is not None:
+            # kernels >= 7.0 (a081b5789255 "kallsyms: Get rid of kallsyms relative base")
+            self._kallsyms_offsets_pc_relative = self._detect_pc_relative_offsets()
 
         # Preload the kallsyms_token_index array
         short_size = 2
@@ -510,6 +513,85 @@ class Kallsyms(interfaces.configuration.VersionableInterface):
         )
         return kassymbolbasic, compressed_length
 
+    def _decode_v7_offset(self, index: int, pc_relative: bool) -> Optional[int]:
+        """Decode a Linux >= 7.0 kallsyms_offsets[] entry.
+
+        On 64-bit and relocatable 32-bit kernels, entries are signed 32-bit
+        offsets relative to the entry's own address (`offset_to_ptr`).
+        On non-relocatable 32-bit kernels, entries are direct unsigned 32-bit
+        symbol addresses.
+        """
+        layer = self._context.layers[self._layer_name]
+        int_size = 4
+        sym_offset_ptr = self._kallsyms_offsets_address + (index * int_size)
+        sym_offset = self._read_int(sym_offset_ptr, int_size, signed=pc_relative)
+        if sym_offset is None:
+            return None
+
+        if pc_relative:
+            return (sym_offset_ptr + sym_offset) & layer.address_mask
+
+        return sym_offset & layer.address_mask
+
+    def _v7_offsets_lower_bound(self, target: int, pc_relative: bool) -> Optional[int]:
+        """Binary search Linux >= 7.0 kallsyms_offsets[] for the smallest address >= target."""
+        if not self._kallsyms_num_syms:
+            return None
+
+        low = 0
+        high = self._kallsyms_num_syms - 1
+        result = None
+
+        while low <= high:
+            mid = (low + high) // 2
+            addr = self._decode_v7_offset(mid, pc_relative=pc_relative)
+            if addr is None:
+                return None
+
+            if addr < target:
+                low = mid + 1
+            else:
+                result = addr
+                high = mid - 1
+
+        return result
+
+    def _detect_pc_relative_offsets(self) -> bool:
+        """Detect whether Linux >= 7.0 kallsyms_offsets[] stores place-relative offsets.
+
+        In kernel/kallsyms.c (commit a081b5789255):
+            if (!IS_ENABLED(CONFIG_64BIT) && !IS_ENABLED(CONFIG_RELOCATABLE))
+                return (u32)kallsyms_offsets[idx];
+            return (unsigned long)offset_to_ptr(kallsyms_offsets + idx);
+        """
+        layer = self._context.layers[self._layer_name]
+        if layer.bits_per_register >= 64:
+            return True
+
+        # pylint: disable=protected-access
+        if self._kas_config._stext is not None and self._kallsyms_num_syms:
+            stext = self._kas_config._stext & layer.address_mask
+            pc_rel_addr = self._v7_offsets_lower_bound(stext, pc_relative=True)
+            direct_addr = self._v7_offsets_lower_bound(stext, pc_relative=False)
+
+            pc_rel_exact = pc_rel_addr == stext
+            direct_exact = direct_addr == stext
+            if pc_rel_exact != direct_exact:
+                return pc_rel_exact
+
+            if self._kas_config._etext is not None:
+                etext = self._kas_config._etext & layer.address_mask
+                pc_rel_in_text = (
+                    pc_rel_addr is not None and stext <= pc_rel_addr < etext
+                )
+                direct_in_text = (
+                    direct_addr is not None and stext <= direct_addr < etext
+                )
+                if pc_rel_in_text != direct_in_text:
+                    return pc_rel_in_text
+
+        return True
+
     def _get_symbol_address_by_index(self, index: int) -> Optional[int]:
         """Return symbol address based on the symbol index in the kallsyms arrays.
         Based on kallsyms_sym_address()
@@ -521,8 +603,17 @@ class Kallsyms(interfaces.configuration.VersionableInterface):
             Symbol address
         """
         layer = self._context.layers[self._layer_name]
-        if self._kallsyms_offsets_address:
-            # kernels >= 4.6 - Addresses are relative to kallsyms_relative_base
+        if self._kallsyms_offsets_address is not None:
+            if self._kas_config.relative_base_address is None:
+                # kernels >= 7.0 (a081b5789255 "kallsyms: Get rid of kallsyms relative base")
+                return self._decode_v7_offset(
+                    index, pc_relative=self._kallsyms_offsets_pc_relative
+                )
+
+            if self._kallsyms_relative_base is None:
+                return None
+
+            # 4.6 <= kernels < 7.0 - Addresses are relative to kallsyms_relative_base
             # It assumes: CONFIG_KALLSYMS_BASE_RELATIVE=y and CONFIG_KALLSYMS_ABSOLUTE_PERCPU=y
             signed_int_size = 4
             sym_offset_ptr = self._kallsyms_offsets_address + (index * signed_int_size)
@@ -536,7 +627,7 @@ class Kallsyms(interfaces.configuration.VersionableInterface):
 
             # Positive offsets are absolute values
             return sym_addr & layer.address_mask
-        elif self._kas_config.addresses_address:
+        elif self._kas_config.addresses_address is not None:
             # kernels < 4.6 - Addresses are absolute
             # unsigned long kallsyms_addresses[]
             kallsyms_address = self._read_int(
