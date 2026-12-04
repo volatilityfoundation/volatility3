@@ -18,7 +18,7 @@ Plugins feed web UIs and other programs as well as the CLI.  Return data; the re
 * Never mark data in-band (such as "(deleted)" on a filename); use a separate column.  Report problems via logging, not in columns.
 * Don't change columns or data based on an option.  No filtering, hiding or cosmetic options (the CLI has `--filters` and column hiding); a flag is fine if it skips real work.  Don't copy Vol2 flags just because Vol2 had them, and avoid `--verbose` (clashes with `-v`).
 * Time-bearing plugins output `datetime` and implement `TimeLinerInterface`.
-* Don't use `open()` or ask for output directories: use `self.open(filename)`, with a `--dump` option rather than a separate dump plugin.  Dump filenames are sanitised and unique (include the offset).
+* When writing out a file, don't use `open()` or ask for output directories: use `self.open(filename)`, with a `--dump` option rather than a separate dump plugin.  Dump filenames are sanitised and unique (include the offset).
 * Never `print()`, `exit()` or read the console.  Use `vollog` and `progress_callback`.
 * Don't hide which layer an offset comes from; never mix physical and virtual values in a column.
 

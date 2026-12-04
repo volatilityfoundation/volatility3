@@ -98,6 +98,7 @@ Versioning (applies everywhere)
 Review
 ------
 
+* If filing a bug report or a pull request, be concise and for bug reports use the bug template (`.github/ISSUE_TEMPLATE/bug_report.md`).
 * Maintainers separate blockers from preferences ("not a showstopper").  Fix blockers; for preferences change the code or explain why not.
 * Respond to comments and push fixes to the same PR.  Don't edit someone else's PR; propose changes in your own.
 * Platform changes (Linux, Windows, Mac) may wait for that platform's maintainer.  Reviews are slow: be patient and don't open duplicates.
