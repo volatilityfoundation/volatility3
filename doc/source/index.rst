@@ -28,6 +28,11 @@ There is also some information to get you started quickly:
     getting-started-mac-tutorial
     getting-started-windows-tutorial
 
+.. toctree::
+    :caption: External Resources
+
+    external-resources
+
 
 .. toctree::
     :caption: Python Packages
