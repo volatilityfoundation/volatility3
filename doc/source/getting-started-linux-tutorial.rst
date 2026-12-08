@@ -256,8 +256,6 @@ Further Exploration and Contribution
 This guide has introduced several key Linux plugins available in Volatility 3 for memory forensics.  
 However, many more plugins are available, covering topics such as kernel modules, page cache analysis, tracing frameworks, and malware detection.
 
-For a broader practical introduction to Volatility 3 memory forensics, including plugin usage and analysis workflows, see the community-maintained `Volatility 3: Memory Forensics Guide <https://hackita.it/articoli/volatility-3-guida-memory-forensics/>`_.
-
 If you identify gaps in plugin functionality or wish to extend support for a specific analysis use case, you are encouraged to contribute new plugins or enhancements.
 Your insights can help shape the future of Linux memory forensics.
 
