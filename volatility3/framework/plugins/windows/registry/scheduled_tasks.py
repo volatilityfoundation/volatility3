@@ -1098,10 +1098,10 @@ class DynamicInfo:
         vollog.debug((creation_time, last_run_time, last_success_time))
 
         return cls(
-            last_run_time,
-            creation_time,
-            last_success_time,
-            last_error_code,
+            creation_time=creation_time,
+            last_run_time=last_run_time,
+            last_successful_run_time=last_success_time,
+            last_error_code=last_error_code,
         )
 
 
