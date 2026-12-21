@@ -231,7 +231,7 @@ class net_device(objects.StructType):
             return None
 
     def get_operational_state(self) -> Union[str, interfaces.renderers.BaseAbsentValue]:
-        """Return the netwok device oprational state (RFC 2863) string
+        """Return the network device operational state (RFC 2863) string
 
         Returns:
             str: A string with the operational state
@@ -483,7 +483,7 @@ class unix_sock(objects.StructType):
     def get_state(self) -> str:
         """Return a string representing the sock state."""
 
-        # Unix socket states reuse (a subset) of the inet_sock states contants
+        # Unix socket states reuse (a subset) of the inet_sock states constants
         if self.sk.get_type() == "STREAM":
             state_idx = self.sk.__sk_common.skc_state
             if 0 <= state_idx < len(linux_constants.TCP_STATES):
