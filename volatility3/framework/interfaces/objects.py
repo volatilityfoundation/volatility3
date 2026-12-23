@@ -25,6 +25,8 @@ class ReadOnlyMapping(collections.abc.Mapping):
     modified, making an immutable mapping.
     """
 
+    __slots__ = ("_dict",)
+
     def __init__(self, dictionary: Mapping[str, Any]) -> None:
         self._dict = dictionary
 
@@ -32,11 +34,12 @@ class ReadOnlyMapping(collections.abc.Mapping):
         """Returns the item as an attribute."""
         if attr == "_dict":
             return super().__getattribute__(attr)
-        if attr in self._dict:
+        try:
             return self._dict[attr]
-        raise AttributeError(
-            f"Object has no attribute: {self.__class__.__name__}.{attr}"
-        )
+        except KeyError:
+            raise AttributeError(
+                f"Object has no attribute: {self.__class__.__name__}.{attr}"
+            ) from None
 
     def __getitem__(self, name: str) -> Any:
         """Returns the item requested."""
@@ -74,12 +77,12 @@ class ObjectInformation:
     size: Optional[int] = None
 
     def __getitem__(self, key):
-        if key in self:
+        if key in self.__dataclass_fields__:
             return getattr(self, key)
         raise KeyError(f"No {key} present in ObjectInformation")
 
     def __contains__(self, key):
-        return any(field.name == key for field in dataclasses.fields(self))
+        return key in self.__dataclass_fields__
 
 
 class ObjectInterface(metaclass=abc.ABCMeta):
@@ -127,7 +130,11 @@ class ObjectInterface(metaclass=abc.ABCMeta):
     def vol(self) -> ReadOnlyMapping:
         """Returns the volatility specific object information."""
         # Wrap the outgoing vol in a read-only proxy
-        return ReadOnlyMapping(self._vol)
+        proxy = self.__dict__.get("_vol_proxy")
+        if proxy is None or proxy._dict is not self._vol:
+            proxy = ReadOnlyMapping(self._vol)
+            self._vol_proxy = proxy
+        return proxy
 
     @abc.abstractmethod
     def write(self, value: Any):
@@ -307,7 +314,11 @@ class Template:
         """Returns a volatility information object, much like the
         :class:`~volatility3.framework.interfaces.objects.ObjectInformation`
         provides."""
-        return ReadOnlyMapping(self._vol)
+        proxy = self.__dict__.get("_vol_proxy")
+        if proxy is None or proxy._dict is not self._vol:
+            proxy = ReadOnlyMapping(self._vol)
+            self._vol_proxy = proxy
+        return proxy
 
     @property
     def children(self) -> List["Template"]:
@@ -356,8 +367,10 @@ class Template:
         """Exposes any other values stored in ._vol as attributes (for example,
         enumeration choices)"""
         if attr != "_vol":
-            if attr in self._vol:
+            try:
                 return self._vol[attr]
+            except KeyError:
+                pass
         raise AttributeError(
             f"{self.__class__.__name__} object has no attribute {attr}"
         )
