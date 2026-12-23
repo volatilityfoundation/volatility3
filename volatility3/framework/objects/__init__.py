@@ -799,26 +799,60 @@ class Array(interfaces.objects.ObjectInterface, collections.abc.Sequence):
 
     def __getitem__(self, i):
         """Returns the i-th item from the array."""
-        result: List[interfaces.objects.Template] = []
-        mask = self._context.layers[self.vol.layer_name].address_mask
-        # We use the range function to deal with slices for us
-        series = range(self.vol.count)[i]
-        return_list = True
-        if isinstance(series, int):
-            return_list = False
-            series = [series]
-        for index in series:
+        vol = self._vol
+        count = vol["count"]
+        if isinstance(i, int):
+            index = i + count if i < 0 else i
+            if index < 0 or index >= count:
+                raise IndexError("range object index out of range")
+            layer_name = vol["layer_name"]
+            context = self._context
+            mask = context.layers[layer_name].address_mask
+            subtype = vol["subtype"]
+            subtype_size = subtype.size
             object_info = interfaces.objects.ObjectInformation(
-                layer_name=self.vol.layer_name,
-                offset=mask & (self.vol.offset + (self.vol.subtype.size * index)),
+                layer_name=layer_name,
+                offset=mask & (vol["offset"] + (subtype_size * index)),
                 parent=self,
-                native_layer_name=self.vol.native_layer_name or self.vol.layer_name,
-                size=self.vol.subtype.size,
+                native_layer_name=vol["native_layer_name"] or layer_name,
+                size=subtype_size,
             )
-            result += [self.vol.subtype(context=self._context, object_info=object_info)]
-        if not return_list:
-            return result[0]
-        return result
+            return subtype(context=context, object_info=object_info)
+        # We use the range function to deal with slices for us
+        series = range(count)[i]
+        layer_name = vol["layer_name"]
+        context = self._context
+        mask = context.layers[layer_name].address_mask
+        if isinstance(series, int):
+            subtype = vol["subtype"]
+            subtype_size = subtype.size
+            object_info = interfaces.objects.ObjectInformation(
+                layer_name=layer_name,
+                offset=mask & (vol["offset"] + (subtype_size * series)),
+                parent=self,
+                native_layer_name=vol["native_layer_name"] or layer_name,
+                size=subtype_size,
+            )
+            return subtype(context=context, object_info=object_info)
+        if not series:
+            return []
+        base_offset = vol["offset"]
+        native_layer_name = vol["native_layer_name"] or layer_name
+        subtype = vol["subtype"]
+        subtype_size = subtype.size
+        return [
+            subtype(
+                context=context,
+                object_info=interfaces.objects.ObjectInformation(
+                    layer_name=layer_name,
+                    offset=mask & (base_offset + (subtype_size * index)),
+                    parent=self,
+                    native_layer_name=native_layer_name,
+                    size=subtype_size,
+                ),
+            )
+            for index in series
+        ]
 
     def __len__(self) -> int:
         """Returns the length of the array."""
@@ -963,36 +997,39 @@ class AggregateType(interfaces.objects.ObjectInterface):
     def __getattr__(self, attr: str) -> Any:
         """Method for accessing members of the type."""
 
-        if attr in ["_concrete_members", "vol"]:
+        if attr in ("_concrete_members", "vol", "_vol"):
             raise AttributeError("Object has not been properly initialized")
-        if attr in self._concrete_members:
-            return self._concrete_members[attr]
+        concrete_members = self._concrete_members
+        if attr in concrete_members:
+            return concrete_members[attr]
         if attr.startswith("_") and not attr.startswith("__") and "__" in attr:
             attr = attr[attr.find("__", 1) :]  # See issue #522
-        if attr in self.vol.members:
-            mask = self._context.layers[self.vol.layer_name].address_mask
-            relative_offset, template = self.vol.members[attr]
+        vol = self._vol
+        member_info = vol["members"].get(attr)
+        if member_info is not None:
+            context = self._context
+            layer_name = vol["layer_name"]
+            mask = context.layers[layer_name].address_mask
+            relative_offset, template = member_info
             if isinstance(template, templates.ReferenceTemplate):
-                template = self._context.symbol_space.get_type(template.vol.type_name)
+                template = context.symbol_space.get_type(template.vol.type_name)
             object_info = interfaces.objects.ObjectInformation(
-                layer_name=self.vol.layer_name,
-                offset=mask & (self.vol.offset + relative_offset),
+                layer_name=layer_name,
+                offset=mask & (vol["offset"] + relative_offset),
                 member_name=attr,
                 parent=self,
-                native_layer_name=self.vol.native_layer_name or self.vol.layer_name,
+                native_layer_name=vol["native_layer_name"] or layer_name,
                 size=template.size,
             )
-            member = template(context=self._context, object_info=object_info)
-            self._concrete_members[attr] = member
+            member = template(context=context, object_info=object_info)
+            concrete_members[attr] = member
             return member
         # We duplicate this code to avoid polluting the methodspace
         agg_name = "AggregateType"
         for agg_type in AggregateTypes:
             if isinstance(self, agg_type):
                 agg_name = agg_type.__name__
-        raise AttributeError(
-            f"{agg_name} has no attribute: {self.vol.type_name}.{attr}"
-        )
+        raise AttributeError(f"{agg_name} has no attribute: {vol['type_name']}.{attr}")
 
     # Disable messing around with setattr until the consequences have been considered properly
     # For example pdbutil constructs objects and then sets values for them
