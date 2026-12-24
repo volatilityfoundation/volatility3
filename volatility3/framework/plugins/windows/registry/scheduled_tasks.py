@@ -1098,10 +1098,10 @@ class DynamicInfo:
         vollog.debug((creation_time, last_run_time, last_success_time))
 
         return cls(
-            last_run_time,
-            creation_time,
-            last_success_time,
-            last_error_code,
+            creation_time=creation_time,
+            last_run_time=last_run_time,
+            last_successful_run_time=last_success_time,
+            last_error_code=last_error_code,
         )
 
 
@@ -1110,7 +1110,7 @@ class ScheduledTasks(interfaces.plugins.PluginInterface, timeliner.TimeLinerInte
     information about triggers, actions, run times, and creation times."""
 
     _required_framework_version = (2, 11, 0)
-    _version = (2, 0, 0)
+    _version = (2, 0, 1)
 
     @classmethod
     def get_requirements(cls) -> List[interfaces.configuration.RequirementInterface]:
