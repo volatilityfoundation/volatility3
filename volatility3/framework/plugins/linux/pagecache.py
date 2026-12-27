@@ -662,7 +662,7 @@ class RecoverFs(plugins.PluginInterface):
     Troubleshooting: to fix extraction errors related to long paths, please consider using https://github.com/mxmlnkn/ratarmount.
     """
 
-    _version = (1, 0, 2)
+    _version = (1, 0, 3)
     _required_framework_version = (2, 21, 0)
 
     @classmethod
@@ -694,8 +694,8 @@ class RecoverFs(plugins.PluginInterface):
             ),
         ]
 
-    @staticmethod
-    def _sanitize_tar_path(path: str) -> str:
+    @classmethod
+    def _sanitize_tar_path(cls, path: str) -> str:
         """Sanitize an untrusted path for use in a tar archive entry.
 
         Removes null bytes, normalizes backslashes, strips leading slashes and
@@ -717,8 +717,8 @@ class RecoverFs(plugins.PluginInterface):
 
         return "/".join(parts)
 
-    @staticmethod
-    def _sanitize_relative_link_target(entry_path: str, link_target: str) -> str:
+    @classmethod
+    def _sanitize_relative_link_target(cls, entry_path: str, link_target: str) -> str:
         """Bound a relative symlink target so it cannot climb above root."""
         cleaned = link_target.replace("\x00", "").replace("\\", "/")
         depth = len(PurePath(entry_path).parent.parts)

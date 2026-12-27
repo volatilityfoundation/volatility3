@@ -1,29 +1,31 @@
 """Pagecache tar recovery must sanitize archive paths and symlink targets."""
 
+import dataclasses
+import io
 import logging
 import tarfile
-from dataclasses import dataclass
-from io import BytesIO
-from types import SimpleNamespace
-from unittest.mock import Mock
+import types
+from unittest import mock
 
 import pytest
 
 from volatility3.plugins.linux import pagecache
 
 
-@dataclass
+@dataclasses.dataclass
 class _FakeInodeUser:
     path: str
 
 
 def _make_recover_fs(has_uuid: bool = True) -> pagecache.RecoverFs:
     plugin = object.__new__(pagecache.RecoverFs)
-    sb_type = SimpleNamespace(has_member=lambda name: has_uuid and name == "s_uuid")
-    vmlinux = SimpleNamespace(layer_name="memory", get_type=lambda name: sb_type)
-    plugin._context = SimpleNamespace(
+    sb_type = types.SimpleNamespace(
+        has_member=lambda name: has_uuid and name == "s_uuid"
+    )
+    vmlinux = types.SimpleNamespace(layer_name="memory", get_type=lambda name: sb_type)
+    plugin._context = types.SimpleNamespace(
         modules={"vmlinux": vmlinux},
-        layers={"memory": SimpleNamespace(name="memory")},
+        layers={"memory": types.SimpleNamespace(name="memory")},
     )
     return plugin
 
@@ -39,31 +41,31 @@ def _make_fake_inode_in(
     symlink_dest: str = "",
 ):
     if is_link:
-        string_ptr = SimpleNamespace(
+        string_ptr = types.SimpleNamespace(
             cast=lambda *args, **kwargs: symlink_dest,
         )
-        i_link = SimpleNamespace(
+        i_link = types.SimpleNamespace(
             is_readable=lambda: True,
             dereference=lambda: string_ptr,
         )
     else:
         i_link = None
 
-    inode = SimpleNamespace(
+    inode = types.SimpleNamespace(
         is_reg=is_reg,
         is_dir=is_dir,
         is_link=is_link,
         has_member=lambda name: is_link and name == "i_link",
         i_link=i_link,
-        vol=SimpleNamespace(offset=0x1000),
+        vol=types.SimpleNamespace(offset=0x1000),
     )
-    superblock = SimpleNamespace(
+    superblock = types.SimpleNamespace(
         uuid=uuid,
         major=major,
         minor=minor,
         get_type=lambda: "ext4",
     )
-    inode_in = SimpleNamespace(
+    inode_in = types.SimpleNamespace(
         path=path,
         inode=inode,
         superblock=superblock,
@@ -72,7 +74,7 @@ def _make_fake_inode_in(
     return inode_in
 
 
-def _read_tar_members(buffer: BytesIO, compression_format: str = ""):
+def _read_tar_members(buffer: io.BytesIO, compression_format: str = ""):
     buffer.seek(0)
     mode = f"r:{compression_format}"
     with tarfile.open(fileobj=buffer, mode=mode) as tar:
@@ -137,13 +139,15 @@ def test_tar_add_reg_inode_sanitizes_prefix_and_path(monkeypatch):
         pagecache.InodePages, "write_inode_content_to_stream", write_bytes
     )
 
-    buffer = BytesIO()
+    buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:") as tar:
         written = plugin._tar_add_reg_inode(
             None,
             "memory",
             tar,
-            SimpleNamespace(path="/../../etc/passwd", inode=SimpleNamespace()),
+            types.SimpleNamespace(
+                path="/../../etc/passwd", inode=types.SimpleNamespace()
+            ),
             path_prefix="/../uuid-1",
             mtime=1234.0,
         )
@@ -158,17 +162,17 @@ def test_tar_add_reg_inode_sanitizes_prefix_and_path(monkeypatch):
 
 def test_tar_add_reg_inode_empty_path_skips_with_warning(monkeypatch, caplog):
     plugin = _make_recover_fs()
-    writer = Mock()
+    writer = mock.Mock()
     monkeypatch.setattr(pagecache.InodePages, "write_inode_content_to_stream", writer)
 
-    buffer = BytesIO()
+    buffer = io.BytesIO()
     with caplog.at_level(logging.WARNING, logger=pagecache.__name__):
         with tarfile.open(fileobj=buffer, mode="w:") as tar:
             written = plugin._tar_add_reg_inode(
                 None,
                 "memory",
                 tar,
-                SimpleNamespace(path="/../../", inode=SimpleNamespace()),
+                types.SimpleNamespace(path="/../../", inode=types.SimpleNamespace()),
                 path_prefix="uuid-1",
             )
 
@@ -181,15 +185,15 @@ def test_tar_add_reg_inode_empty_path_skips_with_warning(monkeypatch, caplog):
 
 def test_tar_add_dir_sanitizes_and_skips_empty(caplog):
     plugin = _make_recover_fs()
-    buffer = BytesIO()
+    buffer = io.BytesIO()
     with caplog.at_level(logging.WARNING, logger=pagecache.__name__):
         with tarfile.open(fileobj=buffer, mode="w:") as tar:
             plugin._tar_add_dir(tar, "/uuid-1/../../etc/cron.d", mtime=1234.0)
             plugin._tar_add_dir(tar, "/../..", mtime=1234.0)
 
     members, _ = _read_tar_members(buffer)
-    assert [m.name for m in members] == ["etc/cron.d"]
-    assert all(m.isdir() for m in members)
+    assert [member.name for member in members] == ["etc/cron.d"]
+    assert all(member.isdir() for member in members)
     assert len(caplog.records) == 1
     assert caplog.records[0].levelno == logging.WARNING
 
@@ -251,7 +255,7 @@ def test_tar_add_lnk_sanitization(
     caplog, source, dest, prefix, expected_name, expected_linkname, expect_warning
 ):
     plugin = _make_recover_fs()
-    buffer = BytesIO()
+    buffer = io.BytesIO()
     with caplog.at_level(logging.WARNING, logger=pagecache.__name__):
         with tarfile.open(fileobj=buffer, mode="w:") as tar:
             plugin._tar_add_lnk(tar, source, dest, prefix, mtime=1234.0)
@@ -275,7 +279,7 @@ def test_tar_add_lnk_sanitization(
 )
 def test_tar_add_lnk_skips_empty_source_or_target(caplog, source, dest):
     plugin = _make_recover_fs()
-    buffer = BytesIO()
+    buffer = io.BytesIO()
     with caplog.at_level(logging.WARNING, logger=pagecache.__name__):
         with tarfile.open(fileobj=buffer, mode="w:") as tar:
             plugin._tar_add_lnk(tar, source, dest, "uuid-1")
@@ -298,12 +302,12 @@ def test_recover_files_sanitizes_prefix_and_path_separately(monkeypatch, caplog)
         lambda context, layer_name, inode, stream: stream.write(b"data"),
     )
 
-    buffer = BytesIO()
+    buffer = io.BytesIO()
     with caplog.at_level(logging.WARNING, logger=pagecache.__name__):
         rows = list(plugin._recover_files(buffer, "vmlinux", "gz", False))
 
     members, contents = _read_tar_members(buffer, "gz")
-    assert [m.name for m in members] == ["sb-uuid", "sb-uuid/etc/passwd"]
+    assert [member.name for member in members] == ["sb-uuid", "sb-uuid/etc/passwd"]
     assert contents["sb-uuid/etc/passwd"] == b"data"
     assert len(rows) == 1
     assert rows[0][1][0] == traversal_path
@@ -319,12 +323,12 @@ def test_recover_files_root_dir_single_entry_without_warning(monkeypatch, caplog
     ]
     monkeypatch.setattr(pagecache.Files, "get_inodes", lambda **kwargs: iter(inodes))
 
-    buffer = BytesIO()
+    buffer = io.BytesIO()
     with caplog.at_level(logging.WARNING, logger=pagecache.__name__):
         rows = list(plugin._recover_files(buffer, "vmlinux", "gz", False))
 
     members, _ = _read_tar_members(buffer, "gz")
-    assert [m.name for m in members] == ["sb-uuid"]
+    assert [member.name for member in members] == ["sb-uuid"]
     assert members[0].isdir()
     assert len(rows) == 1
     assert rows[0][1][0] == "/"
@@ -352,12 +356,12 @@ def test_recover_files_sanitizes_prefix_and_preserves_symlink_display(
     ]
     monkeypatch.setattr(pagecache.Files, "get_inodes", lambda **kwargs: iter(inodes))
 
-    buffer = BytesIO()
+    buffer = io.BytesIO()
     with caplog.at_level(logging.WARNING, logger=pagecache.__name__):
         rows = list(plugin._recover_files(buffer, "vmlinux", "gz", False))
 
     members, _ = _read_tar_members(buffer, "gz")
-    assert [m.name for m in members] == ["evil-uuid", "evil-uuid/b/link"]
+    assert [member.name for member in members] == ["evil-uuid", "evil-uuid/b/link"]
     assert members[1].issym()
     assert members[1].linkname == "../etc/hosts"
     assert len(rows) == 1
