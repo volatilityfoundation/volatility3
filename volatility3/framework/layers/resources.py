@@ -14,7 +14,7 @@ import sys
 import urllib.parse
 import urllib.request
 import zipfile
-from typing import Any, IO, List, Optional
+from typing import IO, Any, List, Optional
 from urllib import error
 
 from volatility3 import framework
@@ -138,19 +138,7 @@ class ResourceAccessor:
         try:
             fp = urllib.request.urlopen(url, context=self._context)
         except error.URLError as excp:
-            if excp.args:
-                if isinstance(excp.args[0], ssl.SSLCertVerificationError):
-                    vollog.warning(
-                        "SSL certificate verification failed: attempting UNVERIFIED retrieval"
-                    )
-                    non_verifying_ctx = ssl.SSLContext()
-                    non_verifying_ctx.check_hostname = False
-                    non_verifying_ctx.verify_mode = ssl.CERT_NONE
-                    fp = urllib.request.urlopen(url, context=non_verifying_ctx)
-                else:
-                    raise excp
-            else:
-                raise excp
+            raise excp
         except ValueError as excp:
             # Reraise errors such as proxy auth errors as offline exception errors
             # Example Proxy auth error - ValueError: AbstractDigestAuthHandler does not support the following scheme: 'Negotiate'
