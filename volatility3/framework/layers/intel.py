@@ -73,7 +73,39 @@ class Intel(linear.LinearlyMappedLayer):
         )
 
         # These can vary depending on the type of space
-        self._index_shift = math.ceil(math.log2(struct.calcsize(self._entry_format)))
+        self._index_shift = math.ceil(math.log2(self._entry_size))
+
+        # Precompute per-instance constants and page-table level descriptors to avoid
+        # repeated classproperty, bitmask, and struct lookup overhead on hot paths
+        self._page_shift = self._page_size_in_bits
+        self._page_size = 1 << self._page_size_in_bits
+        self._page_mask = self.page_mask
+        self._min_address = self.minimum_address
+        self._max_address = self.maximum_address
+        self._address_mask = self.address_mask
+        self._maxphyaddr_mask = (1 << self._maxphyaddr) - 1
+        self._maxvirtaddr_mask = (1 << (self._maxvirtaddr + 1)) - 1
+        self._half_maxvirtaddr = 1 << (self._maxvirtaddr - 1)
+        self._entry_unpack_from = struct.Struct(self._entry_format).unpack_from
+
+        position = self._initial_position
+        levels: List[Tuple[str, bool, int, int, int, int, int]] = []
+        for name, size, large_page in self._structure:
+            base_mask = self._maxphyaddr_mask ^ ((1 << (size + self._index_shift)) - 1)
+            prev_invalid_bits = position + 1
+            position -= size
+            levels.append(
+                (
+                    name,
+                    large_page,
+                    base_mask,
+                    prev_invalid_bits,
+                    position,
+                    position + 1,
+                    (1 << size) - 1,
+                )
+            )
+        self._structure_levels = tuple(levels)
 
     @classproperty
     @functools.lru_cache
@@ -146,17 +178,17 @@ class Intel(linear.LinearlyMappedLayer):
     def canonicalize(self, addr: int) -> int:
         """Canonicalizes an address by performing an appropriate sign extension on the higher addresses"""
         if self._bits_per_register <= self._maxvirtaddr:
-            return addr & self.address_mask
-        elif addr < (1 << self._maxvirtaddr - 1):
+            return addr & self._address_mask
+        elif addr < self._half_maxvirtaddr:
             return addr
-        return self._mask(addr, self._maxvirtaddr, 0) + self._canonical_prefix
+        return (addr & self._maxvirtaddr_mask) + self._canonical_prefix
 
     def decanonicalize(self, addr: int) -> int:
         """Removes canonicalization to ensure an address fits within the correct range if it has been canonicalized
 
         This will produce an address outside the range if the canonicalization is incorrect
         """
-        if addr < (1 << self._maxvirtaddr - 1):
+        if addr < self._half_maxvirtaddr:
             return addr
         return addr ^ self._canonical_prefix
 
@@ -167,7 +199,7 @@ class Intel(linear.LinearlyMappedLayer):
         translated address lives in and the layer_name that the address
         lives in
         """
-        entry, position = self._translate_entry(offset & self.page_mask)
+        entry, position = self._translate_entry(offset & self._page_mask)
 
         # Now we're done
         if not self._page_is_valid(entry):
@@ -181,34 +213,34 @@ class Intel(linear.LinearlyMappedLayer):
 
         pfn = self._pte_pfn(entry)
         page_size = 1 << (position + 1)
-        if page_size > self.page_size and not self._large_page_frame_is_valid(
-            pfn << self.page_shift, page_size
+        page_frame = pfn << self._page_shift
+        if page_size > self._page_size and not self._large_page_frame_is_valid(
+            page_frame, page_size
         ):
             raise exceptions.PagedInvalidAddressException(
                 self.name,
                 offset,
                 position + 1,
                 entry,
-                f"Large page frame {pfn << self.page_shift:#x} is not aligned to its size {page_size:#x}",
+                f"Large page frame {page_frame:#x} is not aligned to its size {page_size:#x}",
             )
-        page_offset = self._mask(offset, position, 0)
-        page = pfn << self.page_shift | page_offset
+        page = page_frame | (offset & (page_size - 1))
 
         return page, page_size, self._base_layer
 
     def _pte_pfn(self, entry: int) -> int:
         """Extracts the page frame number (PFN) from the page table entry (PTE) entry"""
-        return self._mask(entry, self._maxphyaddr - 1, 0) >> self.page_shift
+        return (entry & self._maxphyaddr_mask) >> self._page_shift
 
     @functools.lru_cache(maxsize=1024)
-    def _translate_entry(self, page_address: int) -> int:
+    def _translate_entry(self, page_address: int) -> Tuple[int, int]:
         """Translates a page address based on paging tables.
 
         Args:
             page_address: The page base address
 
         Returns:
-            the translated entry value
+            the translated entry value and remaining bit position
         """
         # Setup the entry and how far we are through the offset
         # Position maintains the number of bits left to process
@@ -217,9 +249,9 @@ class Intel(linear.LinearlyMappedLayer):
         entry = self._initial_entry
 
         if not (
-            self.minimum_address
-            <= (page_address & self.address_mask)
-            <= self.maximum_address
+            self._min_address
+            <= (page_address & self._address_mask)
+            <= self._max_address
         ):
             raise exceptions.PagedInvalidAddressException(
                 self.name,
@@ -229,58 +261,67 @@ class Intel(linear.LinearlyMappedLayer):
                 "Entry outside virtual address range: " + hex(entry),
             )
 
+        page_is_valid = self._page_is_valid
+        get_valid_table = self._get_valid_table
+        unpack_from = self._entry_unpack_from
+        index_shift = self._index_shift
+        page_pse = self._PAGE_PSE
+        page_pat_large = self._PAGE_PAT_LARGE
+        debugging = INTEL_TRANSLATION_DEBUGGING
+
         # Run through the offset in various chunks
-        for name, size, large_page in self._structure:
+        for (
+            name,
+            large_page,
+            base_mask,
+            prev_invalid_bits,
+            new_position,
+            index_shift_bits,
+            index_mask,
+        ) in self._structure_levels:
             # Check we're valid
-            if not self._page_is_valid(entry):
+            if not page_is_valid(entry):
                 raise exceptions.PagedInvalidAddressException(
                     self.name,
                     page_address,
-                    position + 1,
+                    prev_invalid_bits,
                     entry,
                     "Page Fault at entry " + hex(entry) + " in table " + name,
                 )
 
             # Grab the base address of the table we'll be getting the next entry from
-            base_address = self._mask(
-                entry, self._maxphyaddr - 1, size + self._index_shift
-            )
-
-            table = self._get_valid_table(base_address)
+            table = get_valid_table(entry & base_mask)
             if table is None:
                 raise exceptions.PagedInvalidAddressException(
                     self.name,
                     page_address,
-                    position + 1,
+                    prev_invalid_bits,
                     entry,
                     "Page Fault at entry " + hex(entry) + " in table " + name,
                 )
 
             # Figure out how much of the offset we should be using
-            start = position
-            position -= size
-            index = self._mask(page_address, start, position + 1) >> (position + 1)
-
-            # Read the data for the next entry
-            entry_data_start = index << self._index_shift
-            entry_data = table[entry_data_start : entry_data_start + self._entry_size]
-
-            if INTEL_TRANSLATION_DEBUGGING:
-                vollog.log(
-                    constants.LOGLEVEL_VVVV,
-                    f"Entry {hex(entry)} at index {hex(index)} gives data {hex(struct.unpack(self._entry_format, entry_data)[0])} as {name}",
-                )
+            position = new_position
+            index = (page_address >> index_shift_bits) & index_mask
 
             # Read out the new entry from memory
-            (entry,) = struct.unpack(self._entry_format, entry_data)
+            (new_entry,) = unpack_from(table, index << index_shift)
+
+            if debugging:
+                vollog.log(
+                    constants.LOGLEVEL_VVVV,
+                    f"Entry {hex(entry)} at index {hex(index)} gives data {hex(new_entry)} as {name}",
+                )
+
+            entry = new_entry
 
             # Check if we're a large page
             # The bit test first keeps the common path as cheap as before: the method is only
             # consulted for entries that could map a large page
-            if large_page and (entry & self._PAGE_PSE) and self._page_is_large(entry):
+            if large_page and (entry & page_pse) and self._page_is_large(entry):
                 # Mask off the PAT bit
-                if entry & self._PAGE_PAT_LARGE:
-                    entry -= self._PAGE_PAT_LARGE
+                if entry & page_pat_large:
+                    entry -= page_pat_large
                 # We're a large page, the rest is finished below
                 # If we want to implement PSE-36, it would need to be done here
                 break
@@ -292,7 +333,7 @@ class Intel(linear.LinearlyMappedLayer):
         """Extracts the table, validates it and returns it if it's valid."""
         try:
             table = self._context.layers.read(
-                self._base_layer, base_address, self.page_size
+                self._base_layer, base_address, self._page_size
             )
         except exceptions.InvalidAddressException:
             return None
@@ -326,21 +367,47 @@ class Intel(linear.LinearlyMappedLayer):
             return None
         return table
 
+    def translate(
+        self, offset: int, ignore_errors: bool = False
+    ) -> Tuple[Optional[int], Optional[str]]:
+        """Translates a single virtual address to its mapped physical address and layer."""
+        try:
+            mapped_offset, _, layer_name = self._translate(offset)
+            if not self._context.layers[layer_name].is_valid(mapped_offset):
+                raise exceptions.InvalidAddressException(
+                    layer_name=layer_name, invalid_address=mapped_offset
+                )
+            return mapped_offset, layer_name
+        except exceptions.InvalidAddressException:
+            if ignore_errors:
+                return None, None
+            raise
+
     def is_valid(self, offset: int, length: int = 1) -> bool:
         """Returns whether the address offset can be translated to a valid
         address."""
         try:
-            # TODO: Consider reimplementing this, since calls to mapping can call is_valid
-            return all(
-                self._context.layers[layer].is_valid(mapped_offset)
-                for _, _, mapped_offset, _, layer in self.mapping(offset, length)
-            )
+            layers = self._context.layers
+            translate = self._translate
+            if length == 0:
+                mapped_offset, _, layer_name = translate(offset)
+                return layers[layer_name].is_valid(mapped_offset)
+            while length > 0:
+                chunk_offset, page_size, layer_name = translate(offset)
+                chunk_size = page_size - (offset & (page_size - 1))
+                if chunk_size > length:
+                    chunk_size = length
+                if not layers[layer_name].is_valid(chunk_offset, chunk_size):
+                    return False
+                length -= chunk_size
+                offset += chunk_size
+            return True
         except exceptions.InvalidAddressException:
             return False
 
     def is_dirty(self, offset: int) -> bool:
         """Returns whether the page at offset is marked dirty"""
-        return self._page_is_dirty(self._translate_entry(offset & self.page_mask)[0])
+        return self._page_is_dirty(self._translate_entry(offset & self._page_mask)[0])
 
     def mapping(
         self, offset: int, length: int, ignore_errors: bool = False
