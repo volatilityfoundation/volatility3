@@ -24,5 +24,5 @@ Data, dependencies and tooling
 
 * Test images and symbol files come from one configurable URL, defined once at the top of the test code.  Be cautious about downloading from servers the project doesn't control, and don't add large data files to the repository.
 * Declare any new test dependency where the project lists its test dependencies (check `pyproject.toml` and the CI workflow), not only locally.
-* Don't pin tool versions (e.g. ruff) to avoid breakage; fix issues as the tools report them.
+* Lint/format tools (e.g. ruff) are deliberately unpinned. If a new release flags issues, fix the code; don't pin or downgrade the tool. This doesn't apply to runtime dependencies.
 * Tests must pass on the minimum supported Python (3.8); `ruff check` and `ruff format` apply here too.
