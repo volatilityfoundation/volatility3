@@ -74,7 +74,7 @@ class ModuleGathererInterface(
 class Modules(interfaces.configuration.VersionableInterface):
     """Kernel modules related utilities."""
 
-    _version = (3, 0, 2)
+    _version = (3, 0, 3)
     _required_framework_version = (2, 0, 0)
 
     framework.require_interface_version(*_required_framework_version)
@@ -114,19 +114,19 @@ class Modules(interfaces.configuration.VersionableInterface):
             raise ValueError("Empty list sent to `module_lookup_by_address`")
 
         matches = []
-        for module in modules:
-            if module.start != module.start & kernel_layer.address_mask:
+        for module_info in modules:
+            if module_info.start != module_info.start & kernel_layer.address_mask:
                 raise ValueError(
                     "Modules list must be gathered from `run_modules_scanners` to be used in this function"
                 )
 
-            if module.start <= target_address < module.end:
-                matches.append(module)
+            if module_info.start <= target_address < module_info.end:
+                matches.append(module_info)
 
         if len(matches) >= 1:
             if len(matches) > 1:
                 warnings.warn(
-                    f"Address {hex(target_address)} fits in modules at {[hex(module.start) for module in matches]}, indicating potential modules memory space overlap. The first matching entry {matches[0].name} will be used",
+                    f"Address {hex(target_address)} fits in modules at {[hex(matched.start) for matched in matches]}, indicating potential modules memory space overlap. The first matching entry {matches[0].name} will be used",
                     UserWarning,
                 )
 
@@ -140,8 +140,10 @@ class Modules(interfaces.configuration.VersionableInterface):
                 if len(symbols):
                     symbol_name = symbols[0]
             else:
-                module = kernel.object("module", offset=module.offset, absolute=True)
-                symbol_name = module.get_symbol_by_address(target_address)
+                matched_module = kernel.object(
+                    "module", offset=match.offset, absolute=True
+                )
+                symbol_name = matched_module.get_symbol_by_address(target_address)
 
             if symbol_name and symbol_name.find(constants.BANG) != -1:
                 symbol_name = symbol_name.split(constants.BANG)[1]
