@@ -38,7 +38,7 @@ class PdbMultiStreamFormat(linear.LinearlyMappedLayer):
         if response is None:
             raise PDBFormatException(name, "Could not find a suitable header")
         self._version, self._header = response
-        self._streams: Dict[int, str] = {}
+        self._streams: Dict[int, Optional[str]] = {}
 
     @property
     def pdb_symbol_table(self) -> str:
@@ -52,13 +52,26 @@ class PdbMultiStreamFormat(linear.LinearlyMappedLayer):
         # Recover the root table, by recovering the root table index table...
         module = self.context.module(self.pdb_symbol_table, self._base_layer, offset=0)
         entry_size = module.get_type("unsigned long").size
+        base_layer = self.context.layers[self._base_layer]
+        base_layer_size = base_layer.maximum_address - base_layer.minimum_address + 1
 
-        root_table_num_pages = math.ceil(
-            self._header.StreamInfo.StreamInfoSize / self._header.PageSize
-        )
+        stream_info_size = self._header.StreamInfo.StreamInfoSize
+        if stream_info_size < entry_size or stream_info_size > base_layer_size:
+            raise PDBFormatException(
+                self.name,
+                f"Invalid root stream size ({stream_info_size}) for PDB of size {base_layer_size}",
+            )
+
+        root_table_num_pages = math.ceil(stream_info_size / self.page_size)
         root_index_size = math.ceil(
-            (root_table_num_pages * entry_size) / self._header.PageSize
+            (root_table_num_pages * entry_size) / self.page_size
         )
+        if self._header.vol.size + (root_index_size * entry_size) > base_layer_size:
+            raise PDBFormatException(
+                self.name,
+                f"Root index table exceeds PDB size ({root_index_size} entries)",
+            )
+
         root_index = module.object(
             object_type="array",
             offset=self._header.vol.size,
@@ -67,7 +80,7 @@ class PdbMultiStreamFormat(linear.LinearlyMappedLayer):
         )
         root_index_layer_name = self.create_stream_from_pages(
             "root_index",
-            self._header.StreamInfo.StreamInfoSize,
+            root_table_num_pages * entry_size,
             [x for x in root_index],
         )
 
@@ -81,11 +94,18 @@ class PdbMultiStreamFormat(linear.LinearlyMappedLayer):
             subtype=module.get_type("unsigned long"),
         )
         root_layer_name = self.create_stream_from_pages(
-            "root", self._header.StreamInfo.StreamInfoSize, [x for x in root_pages]
+            "root", stream_info_size, [x for x in root_pages]
         )
 
         module = self.context.module(self.pdb_symbol_table, root_layer_name, offset=0)
         num_streams = module.object(object_type="unsigned long", offset=0)
+        max_streams = (stream_info_size - entry_size) // entry_size
+        if num_streams > max_streams:
+            raise PDBFormatException(
+                self.name,
+                f"Number of streams ({num_streams}) exceeds root stream size ({stream_info_size})",
+            )
+
         stream_sizes = module.object(
             object_type="array",
             offset=entry_size,
@@ -94,24 +114,34 @@ class PdbMultiStreamFormat(linear.LinearlyMappedLayer):
         )
 
         current_offset = (num_streams + 1) * entry_size
+        streams: Dict[int, Optional[str]] = {}
 
         for stream in range(num_streams):
-            list_size = math.ceil(stream_sizes[stream] / self.page_size)
-            if list_size == 0 or stream_sizes[stream] == 0xFFFFFFFF:
-                self._streams[stream] = None
+            stream_size = stream_sizes[stream]
+            if stream_size == 0 or stream_size == 0xFFFFFFFF:
+                streams[stream] = None
             else:
+                list_size = math.ceil(stream_size / self.page_size)
+                page_list_size = list_size * entry_size
+                if current_offset + page_list_size > stream_info_size:
+                    raise PDBFormatException(
+                        self.name,
+                        f"Stream {stream} page list exceeds root stream size ({stream_info_size})",
+                    )
                 stream_page_list = module.object(
                     object_type="array",
                     offset=current_offset,
                     count=list_size,
                     subtype=module.get_type("unsigned long"),
                 )
-                current_offset += list_size * entry_size
-                self._streams[stream] = self.create_stream_from_pages(
+                current_offset += page_list_size
+                streams[stream] = self.create_stream_from_pages(
                     "stream" + str(stream),
-                    stream_sizes[stream],
+                    stream_size,
                     [x for x in stream_page_list],
                 )
+
+        self._streams = streams
 
     def create_stream_from_pages(
         self, stream_name: str, maximum_size: int, pages: List[int]
