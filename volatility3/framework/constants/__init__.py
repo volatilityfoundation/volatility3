@@ -15,13 +15,11 @@ from typing import Callable, Optional
 
 from volatility3.framework.constants import linux as linux
 from volatility3.framework.constants import windows as windows
-from volatility3.framework.constants._version import (
-    PACKAGE_VERSION as PACKAGE_VERSION,
-    VERSION_MAJOR as VERSION_MAJOR,
-    VERSION_MINOR as VERSION_MINOR,
-    VERSION_PATCH as VERSION_PATCH,
-    VERSION_SUFFIX as VERSION_SUFFIX,
-)
+from volatility3.framework.constants._version import PACKAGE_VERSION as PACKAGE_VERSION
+from volatility3.framework.constants._version import VERSION_MAJOR as VERSION_MAJOR
+from volatility3.framework.constants._version import VERSION_MINOR as VERSION_MINOR
+from volatility3.framework.constants._version import VERSION_PATCH as VERSION_PATCH
+from volatility3.framework.constants._version import VERSION_SUFFIX as VERSION_SUFFIX
 
 REQUIRED_PYTHON_VERSION = (3, 8, 0)
 
@@ -55,7 +53,7 @@ SYMBOL_BASEPATHS = [
 ISF_EXTENSIONS = [".json", ".json.xz", ".json.gz", ".json.bz2"]
 """List of accepted extensions for ISF files"""
 
-SYMBOL_SERVER_URL = "http://msdl.microsoft.com/download/symbols"
+SYMBOL_SERVER_URL = "https://msdl.microsoft.com/download/symbols"
 
 if hasattr(sys, "frozen") and sys.frozen:
     # Ensure we include the executable's directory as the base for plugins and symbols
