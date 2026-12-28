@@ -662,7 +662,7 @@ class RecoverFs(plugins.PluginInterface):
     Troubleshooting: to fix extraction errors related to long paths, please consider using https://github.com/mxmlnkn/ratarmount.
     """
 
-    _version = (1, 0, 2)
+    _version = (1, 0, 3)
     _required_framework_version = (2, 21, 0)
 
     @classmethod
@@ -694,6 +694,49 @@ class RecoverFs(plugins.PluginInterface):
             ),
         ]
 
+    @classmethod
+    def _sanitize_tar_path(cls, path: str) -> str:
+        """Sanitize an untrusted path for use in a tar archive entry.
+
+        Removes null bytes, normalizes backslashes, strips leading slashes and
+        '.' segments, and resolves '..' segments without allowing traversal
+        above the archive root. Valid filenames containing '..' (e.g.
+        'foo..bar') are preserved.
+        """
+        cleaned = path.replace("\x00", "").replace("\\", "/")
+        parts: List[str] = []
+
+        for part in cleaned.split("/"):
+            if not part or part == ".":
+                continue
+            if part == "..":
+                if parts:
+                    parts.pop()
+                continue
+            parts.append(part)
+
+        return "/".join(parts)
+
+    @classmethod
+    def _sanitize_relative_link_target(cls, entry_path: str, link_target: str) -> str:
+        """Bound a relative symlink target so it cannot climb above root."""
+        cleaned = link_target.replace("\x00", "").replace("\\", "/")
+        depth = len(PurePath(entry_path).parent.parts)
+        parts: List[str] = []
+
+        for part in cleaned.split("/"):
+            if not part or part == ".":
+                continue
+            if part == "..":
+                if depth > 0:
+                    depth -= 1
+                    parts.append(part)
+                continue
+            depth += 1
+            parts.append(part)
+
+        return "/".join(parts)
+
     def _tar_add_reg_inode(
         self,
         context: interfaces.context.ContextInterface,
@@ -716,6 +759,16 @@ class RecoverFs(plugins.PluginInterface):
         Returns:
             The number of extracted bytes
         """
+        safe_prefix = self._sanitize_tar_path(path_prefix)
+        safe_path = self._sanitize_tar_path(reg_inode_in.path)
+        if not safe_path:
+            vollog.warning(
+                "Skipping regular inode with unsafe/empty tar path: %r",
+                reg_inode_in.path,
+            )
+            return 0
+        tar_path = f"{safe_prefix}/{safe_path}" if safe_prefix else safe_path
+
         inode_content_buffer = BytesIO()
         InodePages.write_inode_content_to_stream(
             context, layer_name, reg_inode_in.inode, inode_content_buffer
@@ -723,7 +776,7 @@ class RecoverFs(plugins.PluginInterface):
         inode_content_buffer.seek(0)
         handle_buffer_size = inode_content_buffer.getbuffer().nbytes
 
-        tar_info = tarfile.TarInfo(path_prefix + reg_inode_in.path)
+        tar_info = tarfile.TarInfo(tar_path)
         # The tarfile module only has read support for sparse files:
         # https://docs.python.org/3.12/library/tarfile.html#tarfile.LNKTYPE:~:text=and%20longlink%20extensions%2C-,read%2Donly%20support,-for%20all%20variants
         tar_info.type = tarfile.REGTYPE
@@ -748,7 +801,15 @@ class RecoverFs(plugins.PluginInterface):
             directory_path: The directory path to create
             mtime: The modification time to set the TarInfo object to
         """
-        tar_info = tarfile.TarInfo(directory_path)
+        safe_dir = self._sanitize_tar_path(directory_path)
+        if not safe_dir:
+            vollog.warning(
+                "Skipping directory entry with unsafe/empty tar path: %r",
+                directory_path,
+            )
+            return
+
+        tar_info = tarfile.TarInfo(safe_dir)
         tar_info.type = tarfile.DIRTYPE
         tar_info.mode = 0o755
         if mtime is not None:
@@ -772,20 +833,57 @@ class RecoverFs(plugins.PluginInterface):
             symlink_source_prefix: A custom path prefix to prepend the symlink source with
             mtime: The modification time to set the TarInfo object to
         """
+        safe_source = self._sanitize_tar_path(symlink_source)
+        safe_prefix = self._sanitize_tar_path(symlink_source_prefix)
+        if not safe_source:
+            vollog.warning(
+                "Skipping symlink with unsafe/empty source path: %r",
+                symlink_source,
+            )
+            return
+        tar_path = f"{safe_prefix}/{safe_source}" if safe_prefix else safe_source
+
+        normalized_dest = symlink_dest.replace("\x00", "").replace("\\", "/")
+        parent_depth = len(PurePath(safe_source).parent.parts)
         # Patch symlinks pointing to absolute paths,
         # to prevent referencing the host filesystem.
-        if symlink_dest.startswith("/"):
-            relative_dest = PurePath(symlink_dest).relative_to(PurePath("/"))
-            # Remove the leading "/" to prevent an extra undesired "../" in the output
-            symlink_dest = (
-                PurePath(
-                    *[".."] * len(PurePath(symlink_source.lstrip("/")).parent.parts)
+        if normalized_dest.startswith("/"):
+            relative_dest = self._sanitize_tar_path(normalized_dest)
+            base_parents = PurePath(*[".."] * parent_depth)
+            safe_dest = (
+                (base_parents / relative_dest).as_posix()
+                if relative_dest
+                else base_parents.as_posix()
+            )
+            if relative_dest != symlink_dest.lstrip("/"):
+                vollog.warning(
+                    "Sanitized absolute symlink target for %r: %r -> %r",
+                    tar_path,
+                    symlink_dest,
+                    safe_dest,
                 )
-                / relative_dest
-            ).as_posix()
-        tar_info = tarfile.TarInfo(symlink_source_prefix + symlink_source)
+        else:
+            safe_dest = self._sanitize_relative_link_target(
+                safe_source, normalized_dest
+            )
+            if not safe_dest:
+                vollog.warning(
+                    "Skipping symlink %r with unsafe/empty target: %r",
+                    tar_path,
+                    symlink_dest,
+                )
+                return
+            if safe_dest != symlink_dest:
+                vollog.warning(
+                    "Sanitized relative symlink target for %r: %r -> %r",
+                    tar_path,
+                    symlink_dest,
+                    safe_dest,
+                )
+
+        tar_info = tarfile.TarInfo(tar_path)
         tar_info.type = tarfile.SYMTYPE
-        tar_info.linkname = symlink_dest
+        tar_info.linkname = safe_dest
         tar_info.mode = 0o444
         if mtime is not None:
             tar_info.mtime = mtime
@@ -858,12 +956,42 @@ class RecoverFs(plugins.PluginInterface):
                     vollog.debug(f"Skipping non-tmpfs filesystem {sb_type}")
                     continue
 
-                # Construct the output path
+                # Construct and sanitize output path components separately
                 if uuid_as_prefix:
-                    prefix = f"/{inode_in.superblock.uuid}"
+                    raw_prefix = f"{inode_in.superblock.uuid}"
                 else:
-                    prefix = f"/{inode_in.superblock.major}:{inode_in.superblock.minor}"
-                prefixed_path = prefix + inode_in.path
+                    raw_prefix = (
+                        f"{inode_in.superblock.major}:{inode_in.superblock.minor}"
+                    )
+                prefix = self._sanitize_tar_path(raw_prefix)
+                if not prefix:
+                    vollog.warning(
+                        "Skipping inode with unsafe/empty tar prefix: %r",
+                        raw_prefix,
+                    )
+                    continue
+                if prefix != raw_prefix:
+                    vollog.warning(
+                        "Sanitized tar prefix: %r -> %r",
+                        raw_prefix,
+                        prefix,
+                    )
+
+                safe_path = self._sanitize_tar_path(inode_in.path)
+                if safe_path != inode_in.path.lstrip("/"):
+                    vollog.warning(
+                        "Sanitized tar entry path: %r -> %r",
+                        inode_in.path,
+                        safe_path,
+                    )
+                if not safe_path and not inode_in.inode.is_dir:
+                    vollog.warning(
+                        "Skipping non-directory inode with empty sanitized tar path: %r",
+                        inode_in.path,
+                    )
+                    continue
+
+                prefixed_path = f"{prefix}/{safe_path}" if safe_path else prefix
 
                 # Sanity check for already processed paths
                 if prefixed_path in visited_paths:
@@ -892,7 +1020,8 @@ class RecoverFs(plugins.PluginInterface):
                         mtime,
                     )
                 elif inode_in.inode.is_dir:
-                    self._tar_add_dir(tar, prefixed_path, mtime)
+                    if safe_path:
+                        self._tar_add_dir(tar, prefixed_path, mtime)
                 elif (
                     inode_in.inode.is_link
                     and inode_in.inode.has_member("i_link")
