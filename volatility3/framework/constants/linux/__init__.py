@@ -7,11 +7,18 @@ Linux-specific values that aren't found in debug symbols
 """
 
 import enum
+import string
 from dataclasses import dataclass
 
 # Exec argument limits
 # Ref: include/uapi/linux/binfmts.h (linux.git commit f6031913338f1dad5bd8cb7286ff4e53644b6940)
 MAX_ARG_STRLEN = 32 * 4096
+
+# Characters accepted in a kernel version banner, once its "\n\x00" ending is stripped:
+# the printable ASCII characters, without the whitespace controls (such as "\n")
+VALID_BANNER_CHARSET = (
+    string.ascii_letters + string.digits + string.punctuation + " "
+).encode()
 
 KERNEL_NAME = "__kernel__"
 
