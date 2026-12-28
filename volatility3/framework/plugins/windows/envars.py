@@ -16,7 +16,7 @@ vollog = logging.getLogger(__name__)
 class Envars(interfaces.plugins.PluginInterface):
     "Display process environment variables"
 
-    _version = (1, 0, 0)
+    _version = (1, 0, 1)
     _required_framework_version = (2, 0, 0)
 
     @classmethod
@@ -212,7 +212,7 @@ class Envars(interfaces.plugins.PluginInterface):
         return values
 
     def _generator(self, data):
-        silent_vars = self._get_silent_vars() if self.config.get("SILENT") else []
+        silent_vars = self._get_silent_vars() if self.config.get("silent") else []
 
         for task in data:
             for var, val in task.environment_variables():
