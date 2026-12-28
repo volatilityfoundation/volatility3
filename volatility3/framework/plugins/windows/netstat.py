@@ -59,6 +59,12 @@ class NetStat(interfaces.plugins.PluginInterface, timeliner.TimeLinerInterface):
                 default=False,
                 optional=True,
             ),
+            requirements.BooleanRequirement(
+                name="cycle-detection",
+                description="Detect and break cycles in linked list traversal. Useful for memory dumps where pointer corruption creates infinite loops.",
+                default=False,
+                optional=True,
+            ),
         ]
 
     @classmethod
@@ -148,6 +154,7 @@ class NetStat(interfaces.plugins.PluginInterface, timeliner.TimeLinerInterface):
         port: int,
         port_pool_addr: int,
         proto="tcp",
+        cycle_detection: bool = False,
     ) -> Iterable[interfaces.objects.ObjectInterface]:
         """Lists all UDP Endpoints and TCP Listeners by parsing UdpPortPool and TcpPortPool.
 
@@ -220,6 +227,7 @@ class NetStat(interfaces.plugins.PluginInterface, timeliner.TimeLinerInterface):
 
             # if the same port is used on different interfaces multiple objects are created
             # those can be found by following the pointer within the object's `Next` field until it is empty
+            seen_addresses = {next_obj_address} if cycle_detection else None
             while next_obj_address:
                 try:
                     curr_obj = context.object(
@@ -236,6 +244,17 @@ class NetStat(interfaces.plugins.PluginInterface, timeliner.TimeLinerInterface):
                     next_obj_address = cls._decode_pointer(curr_obj.Next)
                 except exceptions.InvalidAddressException:
                     return
+
+                if seen_addresses is not None:
+                    if next_obj_address in seen_addresses:
+                        vollog.debug(
+                            "Cycle detected in %s linked list at address 0x%x for port %d",
+                            proto,
+                            next_obj_address,
+                            port,
+                        )
+                        break
+                    seen_addresses.add(next_obj_address)
 
     @classmethod
     def get_tcpip_module(
@@ -544,6 +563,7 @@ class NetStat(interfaces.plugins.PluginInterface, timeliner.TimeLinerInterface):
         net_symbol_table: str,
         tcpip_module_offset: int,
         tcpip_symbol_table: str,
+        cycle_detection: bool = False,
     ) -> Iterable[interfaces.objects.ObjectInterface]:
         """Lists all UDP Endpoints, TCP Listeners and TCP Endpoints in the primary layer that
         are in tcpip.sys's UdpPortPool, TcpPortPool and TCP Endpoint partition table, respectively.
@@ -615,7 +635,8 @@ class NetStat(interfaces.plugins.PluginInterface, timeliner.TimeLinerInterface):
             if not port:
                 continue
             for obj in cls.enumerate_structures_by_port(
-                context, layer_name, net_symbol_table, port, tpp_addr, "tcp"
+                context, layer_name, net_symbol_table, port, tpp_addr, "tcp",
+                cycle_detection=cycle_detection,
             ):
                 yield obj
 
@@ -624,7 +645,8 @@ class NetStat(interfaces.plugins.PluginInterface, timeliner.TimeLinerInterface):
             if not port:
                 continue
             for obj in cls.enumerate_structures_by_port(
-                context, layer_name, net_symbol_table, port, upp_addr, "udp"
+                context, layer_name, net_symbol_table, port, upp_addr, "udp",
+                cycle_detection=cycle_detection,
             ):
                 yield obj
 
@@ -654,6 +676,7 @@ class NetStat(interfaces.plugins.PluginInterface, timeliner.TimeLinerInterface):
             vollog.error("Unable to locate symbols for the memory image's tcpip module")
             return
 
+        cycle_detection = self.config.get("cycle-detection", False)
         for netw_obj in self.list_sockets(
             self.context,
             kernel.layer_name,
@@ -661,6 +684,7 @@ class NetStat(interfaces.plugins.PluginInterface, timeliner.TimeLinerInterface):
             netscan_symbol_table,
             tcpip_module.DllBase,
             tcpip_symbol_table,
+            cycle_detection=cycle_detection,
         ):
             # objects passed pool header constraints. check for additional constraints if strict flag is set.
             if not show_corrupt_results and not netw_obj.is_valid():
