@@ -242,6 +242,6 @@ It is easy to scan for some bytes or a pattern using `regex_scan` or `rx`.
     0xffff81769087    29 20 29 20 23 31 20 53 4d 50 20 44 65 62 69 61    ).).#1.SMP.Debia
     0xffff81769097    6e 20 33 2e 32 2e 35 37 2d 33 2b 64 65 62 37 75    n.3.2.57-3+deb7u
 
-An optional size can be given for the displayed results as with the other fuctions (db, dw, dd, dq, etc).
+An optional size can be given for the displayed results as with the other functions (db, dw, dd, dq, etc).
 
 You can, of course, specify a different layer name as well.

@@ -301,7 +301,7 @@ class Intel(linear.LinearlyMappedLayer):
         # If the table is entirely duplicates, then mark the whole table as bad
         # This is because Windows 10 onwards has a tendency to map unused pages as present
         # This had the following consequences:
-        #  - Used very litle physical memory
+        #  - Used very little physical memory
         #  - Exploded virtual memory
         #  - Causes *scan plugins to take multiple hours to complete even on small images
 
@@ -311,7 +311,7 @@ class Intel(linear.LinearlyMappedLayer):
         # the invalid pages (which itself was quite time consuming)
 
         # For this reason, volatility 3 shifted to looking at entire page tables (1,024 pages)
-        # and if all the pages mapped to the same place the table wouuld be skipped
+        # and if all the pages mapped to the same place the table would be skipped
         # This could also be applied to the Directory level as well as the Table level, allowing
         # Volatility to skip huge sections of virtual memory very efficiently, without missing
         # any pages that were distinct within a particular page table (or directory).
@@ -321,7 +321,7 @@ class Intel(linear.LinearlyMappedLayer):
         # entirely duplicated page tables from reporting as present, however, the trade off between
         # Windows 10+ reduced scanning times (common amongst scan plugins) versus incorrectly reporting
         # entire page tables of identically mapped repeating *valid* data (rare) was accepted in favour
-        # of the more common occurance.
+        # of the more common occurrence.
         if table == table[: self._entry_size] * self._entry_number:
             return None
         return table
@@ -443,7 +443,7 @@ class Intel(linear.LinearlyMappedLayer):
                 if not ignore_errors:
                     raise
                 if skip_mask is None:
-                    # We can jump more if we know where the page fault occured
+                    # We can jump more if we know where the page fault occurred
                     if isinstance(excp, exceptions.PagedInvalidAddressException):
                         skip_mask = (1 << excp.invalid_bits) - 1
                     else:

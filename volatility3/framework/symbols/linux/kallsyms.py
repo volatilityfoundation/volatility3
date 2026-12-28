@@ -478,7 +478,7 @@ class Kallsyms(interfaces.configuration.VersionableInterface):
             while token != "\x00":
                 if not sym_type:
                     sym_type = token
-                    # We got the symbol type, we can abort this immediatelly
+                    # We got the symbol type, we can abort this immediately
                     if type_filters and sym_type not in type_filters:
                         abort_decompression = True
                         break

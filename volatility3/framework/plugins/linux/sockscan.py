@@ -78,7 +78,7 @@ class Sockscan(plugins.PluginInterface):
         # kernel layer will be virtual and built ontop of a physical layer.
         kernel_layer = self.context.layers[vmlinux.layer_name]
 
-        # detmine if kernel is 64bit or not. The plugin scans for pointers and these need to formated
+        # determine if kernel is 64bit or not. The plugin scans for pointers and these need to be formatted
         # to the correct size so that they can be accurately located in the physical layer.
         if symbols.symbol_table_is_64bit(self.context, vmlinux.symbol_table_name):
             pack_format = "Q"  # 64 bit
@@ -209,7 +209,7 @@ class Sockscan(plugins.PluginInterface):
     ):
         """
         This method attempts to walk from the f_op member of files to the
-        corresponding socket. If sucessful the socket object is created on the
+        corresponding socket. If successful the socket object is created on the
         memory layer and returned.
 
         Args:
@@ -333,8 +333,8 @@ class Sockscan(plugins.PluginInterface):
             protocol = (
                 renderers.NotAvailableValue() if protocol is None else str(protocol)
             )
-            # extended attributes is a dict, so this is formated to string show each
-            # key and value pair, seperated with a comma.
+            # extended attributes is a dict, so this is formatted to string show each
+            # key and value pair, separated with a comma.
             socket_filter_str = (
                 ",".join(f"{k}={v}" for k, v in extended.items())
                 if extended
