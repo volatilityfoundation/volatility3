@@ -160,6 +160,19 @@ def _get_string_value(
     return data.decode("utf-16le", errors="replace").rstrip("\u0000")
 
 
+def _get_sha1_value(
+    values: Dict[str, reg_extensions.CM_KEY_VALUE], name: str
+) -> NullableString:
+    """Returns a SHA1 hash without the "0000" that Amcache puts in front of it.
+
+    The hash itself can start with zeros too, so only the prefix may be removed.
+    """
+    sha1_hash = _get_string_value(values, name)
+    if isinstance(sha1_hash, str) and sha1_hash.startswith("0000"):
+        return sha1_hash[4:]
+    return sha1_hash
+
+
 def _get_datetime_filetime_value(
     values: Dict[str, reg_extensions.CM_KEY_VALUE], name: str
 ) -> NullableDatetime:
@@ -331,7 +344,7 @@ class Amcache(interfaces.plugins.PluginInterface, timeliner.TimeLinerInterface):
             compile_time = _get_datetime_utc_epoch_value(
                 values, val_enum.CompileTime.value
             )
-            sha1_hash = _get_string_value(values, val_enum.SHA1Hash.value)
+            sha1_hash = _get_sha1_value(values, val_enum.SHA1Hash.value)
             vollog.debug(f"Found sha1hash {sha1_hash}")
             product_name = _get_string_value(values, val_enum.Product.value)
 
@@ -345,11 +358,7 @@ class Amcache(interfaces.plugins.PluginInterface, timeliner.TimeLinerInterface):
                     last_modify_time_2=last_mod_time_2,
                     install_time=install_time,
                     compile_time=compile_time,
-                    sha1_hash=(
-                        sha1_hash.lstrip("0000")
-                        if isinstance(sha1_hash, str)
-                        else sha1_hash
-                    ),
+                    sha1_hash=sha1_hash,
                     product_name=product_name,
                 ),
             )
@@ -475,7 +484,7 @@ class Amcache(interfaces.plugins.PluginInterface, timeliner.TimeLinerInterface):
             last_mod = conversion.wintime_to_datetime(file_key.LastWriteTime.QuadPart)
             path = _get_string_value(values, val_enum.LowerCaseLongPath.value)
             linkdate = _get_datetime_str_value(values, val_enum.LinkDate.value)
-            sha1_hash = _get_string_value(values, val_enum.FileId.value)
+            sha1_hash = _get_sha1_value(values, val_enum.FileId.value)
             publisher = _get_string_value(values, val_enum.Publisher.value)
             prod_name = _get_string_value(values, val_enum.ProductName.value)
             prod_ver = _get_string_value(values, val_enum.ProductVersion.value)
@@ -489,11 +498,7 @@ class Amcache(interfaces.plugins.PluginInterface, timeliner.TimeLinerInterface):
                     company=publisher,
                     last_modify_time=last_mod,
                     compile_time=linkdate,
-                    sha1_hash=(
-                        sha1_hash.lstrip("0000")
-                        if isinstance(sha1_hash, str)
-                        else sha1_hash
-                    ),
+                    sha1_hash=sha1_hash,
                     product_name=prod_name,
                     product_version=prod_ver,
                 ),
@@ -545,11 +550,7 @@ class Amcache(interfaces.plugins.PluginInterface, timeliner.TimeLinerInterface):
                 company=company,
                 last_modify_time=last_write_time,
                 compile_time=driver_timestamp,
-                sha1_hash=(
-                    sha1_hash.lstrip("0000")
-                    if isinstance(sha1_hash, str)
-                    else sha1_hash
-                ),
+                sha1_hash=sha1_hash,
                 service=service,
                 product_name=product,
             )
