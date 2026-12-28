@@ -500,7 +500,7 @@ class PrettyTextRenderer(CLIRenderer):
         outfd.write(format_string.format(*column_titles))
         for depth, line in final_output:
             nums_line = max([len(line[column]) for column in line])
-            for column in line:
+            for column in list(line):
                 if column in ignore_columns:
                     del line[column]
                 else:
