@@ -41,10 +41,10 @@ class HiveGenerator:
 class HiveList(interfaces.plugins.PluginInterface):
     """Lists the registry hives present in a particular memory image."""
 
-    _required_framework_version = (2, 0, 0)
+    _required_framework_version = (2, 6, 0)
 
     # 2.0.0 - changed the signature of list_hives
-    _version = (2, 0, 0)
+    _version = (2, 0, 1)
 
     @classmethod
     def get_requirements(cls) -> List[interfaces.configuration.RequirementInterface]:
@@ -105,7 +105,9 @@ class HiveList(interfaces.plugins.PluginInterface):
                 hive_name = self._sanitize_hive_name(hive.get_name())
 
                 file_handle = self.open(
-                    f"registry.{hive_name}.{hex(hive.hive_offset)}.hive"
+                    self.open.sanitize_filename(
+                        f"registry.{hive_name}.{hex(hive.hive_offset)}.hive"
+                    )
                 )
                 with file_handle as file_data:
                     if hive._base_block:
