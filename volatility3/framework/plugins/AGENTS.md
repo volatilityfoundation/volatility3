@@ -12,6 +12,7 @@ Output: Volatility 3 is a library
 
 Plugins feed web UIs and other programs as well as the CLI.  Return data; the renderer decides presentation.
 
+* Import from `volatility3.plugins` even for `volatility3.framework.plugins`, the name spaces are the same, designed that way so users can override core plugins if needed, but importing framework plugins from their namespace directly will raise a warning.
 * One fact per column with real types (`int`, `format_hints.Hex`, `datetime.datetime`, `bool`).  No values packed into strings, no "info"/"notes" text, no human formatting.  Column names use initial capitals.
 * No header, separator or summary rows.  Add a column or nest rows by depth instead.
 * Missing data: `BaseAbsentValue` derivatives (`NotAvailableValue`, `NotApplicableValue`, `UnreadableValue`, `UnparsableValue`), never `"N/A"`, `"-"`, `""`, `0` or `"Error"`.  Helpers and classmethods other plugins call return plain values (`None`) or raise; convert only when yielding to the TreeGrid.
