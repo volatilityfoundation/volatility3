@@ -10,6 +10,7 @@ using objects constructed from symbols.
 # Configuration interfaces must be imported separately, since we're part of interfaces and can't import ourselves
 import io
 import logging
+import ntpath
 import os
 from abc import ABCMeta, abstractmethod
 from typing import List, Tuple, Type
@@ -49,8 +50,20 @@ class FileHandlerInterface(io.RawIOBase):
             raise OSError("FileHandler name cannot be changed once closed")
         if not isinstance(filename, str):
             raise TypeError("FileHandler preferred filenames must be strings")
-        if os.path.sep in filename:
+        separators = {os.path.sep, "/", "\\"}
+        if os.path.altsep is not None:
+            separators.add(os.path.altsep)
+        if any(sep in filename for sep in separators):
             raise ValueError("FileHandler filenames cannot contain path separators")
+        if (
+            not filename
+            or filename in (".", "..")
+            or ntpath.splitdrive(filename)[0]
+            or os.path.splitdrive(filename)[0]
+        ):
+            raise ValueError(
+                "FileHandler filenames must be valid single-component filenames"
+            )
         self._preferred_filename = filename
 
     @abstractmethod

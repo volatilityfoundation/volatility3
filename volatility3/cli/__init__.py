@@ -799,7 +799,11 @@ class CommandLine:
         class CLIMemFileHandler(io.BytesIO, CLIFileHandler):
             def __init__(self, filename: str):
                 io.BytesIO.__init__(self)
-                CLIFileHandler.__init__(self, filename)
+                try:
+                    CLIFileHandler.__init__(self, filename)
+                except Exception:
+                    super().close()
+                    raise
 
             def close(self):
                 # Don't overcommit
@@ -825,7 +829,12 @@ class CommandLine:
                     suffix=".vol3", prefix="tmp_", dir=output_dir
                 )
                 self._file = open(fd, mode="w+b")
-                CLIFileHandler.__init__(self, filename)
+                try:
+                    CLIFileHandler.__init__(self, filename)
+                except Exception:
+                    self._file.close()
+                    os.unlink(self._name)
+                    raise
                 for item in dir(self._file):
                     if not item.startswith("_") and item not in (
                         "closed",

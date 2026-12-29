@@ -24,8 +24,8 @@ vollog = logging.getLogger(__name__)
 class Elfs(plugins.PluginInterface):
     """Lists all memory mapped ELF files for all processes."""
 
-    _required_framework_version = (2, 0, 0)
-    _version = (2, 0, 3)
+    _required_framework_version = (2, 6, 0)
+    _version = (2, 0, 4)
 
     @classmethod
     def get_requirements(cls) -> List[interfaces.configuration.RequirementInterface]:
@@ -129,7 +129,9 @@ class Elfs(plugins.PluginInterface):
             elf_data = elf_data + buf
 
         file_handle = open_method(
-            f"pid.{task.pid}.{utility.array_to_string(task.comm)}.{vma.vm_start:#x}.dmp"
+            open_method.sanitize_filename(
+                f"pid.{task.pid}.{utility.array_to_string(task.comm)}.{vma.vm_start:#x}.dmp"
+            )
         )
         file_handle.write(elf_data)
 
