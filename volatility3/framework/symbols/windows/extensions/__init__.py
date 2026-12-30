@@ -579,6 +579,10 @@ class ETHREAD(objects.StructType, pool.ExecutiveObject):
     def get_exit_time(
         self,
     ) -> Union[datetime.datetime, interfaces.renderers.BaseAbsentValue]:
+        # ExitTime shares its storage with a list entry (KeyedWaitChain) that is in use
+        # until the thread terminates, so before that it holds a pointer, not a time
+        if "PS_CROSS_THREAD_FLAGS_TERMINATED" not in self.get_cross_thread_flags():
+            return renderers.NotApplicableValue()
         return conversion.wintime_to_datetime(self.ExitTime.QuadPart)
 
     def owning_process(self) -> "EPROCESS":
