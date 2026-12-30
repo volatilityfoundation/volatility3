@@ -581,7 +581,7 @@ class ETHREAD(objects.StructType, pool.ExecutiveObject):
     ) -> Union[datetime.datetime, interfaces.renderers.BaseAbsentValue]:
         # ExitTime shares its storage with a list entry (KeyedWaitChain) that is in use
         # until the thread terminates, so before that it holds a pointer, not a time
-        if not self.CrossThreadFlags & 1:  # PS_CROSS_THREAD_FLAGS_TERMINATED
+        if "PS_CROSS_THREAD_FLAGS_TERMINATED" not in self.get_cross_thread_flags():
             return renderers.NotApplicableValue()
         return conversion.wintime_to_datetime(self.ExitTime.QuadPart)
 
