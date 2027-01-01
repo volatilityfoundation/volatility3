@@ -16,6 +16,7 @@
 
 import os
 import sys
+from datetime import date
 from importlib.util import find_spec
 
 import sphinx.ext.apidoc
@@ -166,7 +167,7 @@ master_doc = "index"
 
 # General information about the project.
 project = "Volatility 3"
-copyright = "2012-2026, Volatility Foundation"
+copyright = f"2012-{date.today().year}, Volatility Foundation"
 
 # The version info for the project you're documenting, acts as replacement for
 # |version| and |release|, also used in various other places throughout the
