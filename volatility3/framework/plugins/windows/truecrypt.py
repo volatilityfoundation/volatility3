@@ -79,7 +79,12 @@ class Passphrase(interfaces.plugins.PluginInterface):
         )
         count, not_aligned = divmod(size, DWORD_SIZE_BYTES)
         if not_aligned:
-            raise ValueError("PE data section not DWORD-aligned!")
+            vollog.debug(
+                "PE data section size (%d bytes) is not DWORD-aligned; "
+                "ignoring %d trailing byte(s).",
+                size,
+                not_aligned,
+            )
         lengths = self.context.object(
             pe_table_name + constants.BANG + "array",
             layer_name,
